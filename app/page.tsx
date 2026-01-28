@@ -1,6 +1,15 @@
-"use client"
+"use client";
 
-import React, { useEffect, useState } from "react"
+import React, { useEffect, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { motion, AnimatePresence } from "framer-motion";
+
+import { buildFormationMemory } from "@/app/lib/formation/memory";
+import { recommendPathway } from "@/app/lib/formation/pathways";
+import { pushLeaderAlert } from "@/app/lib/store/leaderStore";
+import ShepherdDashboard from "@/components/leader/ShepherdDashboard";
+import { FormationMemory } from "@/lib/formation/memory";
+import { buildFormationAnalytics } from "@/lib/formation/analytics";
 
 // ============================================================================
 // TYPES
@@ -142,7 +151,49 @@ type GateStatus = {
   walkPlanDoneAny: boolean
   stabilityGate: boolean
 }
+type AlertLevel = "green" | "yellow" | "amber" | "red"
 
+type ScriptureAnchor = {
+  ref: string
+  theme: string
+}
+
+type ShepherdAlert = {
+  id: string
+  createdAt: string
+  level: AlertLevel
+  reasons: string[]
+  scripture: ScriptureAnchor[]
+  subjectProfileId: string
+  subjectName: string
+  subjectRole?: string
+  subjectContext?: string
+  latestCheckInId?: string
+  latestCheckInAt?: string
+  trajectoryTrend?: string
+  burnoutRisk?: string
+}
+
+type AlertStatus = "new" | "acknowledged" | "in_progress" | "resolved" | "dismissed"
+
+type ShepherdInboxItem = {
+  id: string
+  createdAt: string
+  updatedAt: string
+
+  // Alert snapshot (what triggered it)
+  alert: ShepherdAlert
+
+  // Workflow
+  status: AlertStatus
+  assignedTo?: string // leader name/email (demo)
+  notes?: string
+
+  // Follow-up
+  followUpAt?: string // ISO string
+  lastTouchedBy?: string
+  resolvedAt?: string
+}
 type GateMetrics = {
   stableDays7: number
   crisisDays7: number
@@ -161,6 +212,7 @@ type View =
   | "support"
   | "profile"
   | "assignments"
+  | "leader"
 
 type DemoProfilePreset = {
   displayName: string
@@ -230,6 +282,7 @@ const STORAGE_KEYS = {
   walkplan: "tamos:walkplan",
   milestones: "tamos:milestones",
   assignments: "tamos:assignments",
+    shepherdInbox: "tamos:shepherdInbox",
 }
 
 function loadProfile(): Profile | null {
@@ -240,6 +293,20 @@ function loadProfile(): Profile | null {
   } catch {
     return null
   }
+}
+
+function loadShepherdInbox(): ShepherdInboxItem[] {
+  if (typeof window === "undefined") return []
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.shepherdInbox)
+    return raw ? JSON.parse(raw) : []
+  } catch {
+    return []
+  }
+}
+
+function saveShepherdInbox(items: ShepherdInboxItem[]) {
+  localStorage.setItem(STORAGE_KEYS.shepherdInbox, JSON.stringify(items))
 }
 
 function saveProfile(profile: Profile) {
@@ -329,14 +396,12 @@ function resetDemoData(profilePreset?: DemoProfilePreset) {
   clearAllData()
   if (profilePreset) {
     const newProfile: Profile = {
-      id: String(Date.now()),
-      displayName: profilePreset.displayName,
-      context: profilePreset.context,
-      role: profilePreset.role,
-      accessTier: profilePreset.accessTier,
-      startLevel: profilePreset.startLevel,
-      createdAt: new Date().toISOString(),
-    }
+  ...
+  createdAt: new Date().toISOString(),
+}
+
+localStorage.removeItem(STORAGE_KEYS.shepherdInbox)
+
     saveProfile(newProfile)
   }
   window.location.reload()
@@ -382,6 +447,138 @@ function bumpPriority(priority: NextBestStep["priority"]): NextBestStep["priorit
     case "critical":
       return "critical"
   }
+}
+
+function normalizeReasons(reasons: string[]) {
+  return reasons.map((r) => r.trim().toLowerCase()).sort()
+}
+
+function alertFingerprint(alert: ShepherdAlert) {
+  // Same person + same reasons + same day => same “incident”
+  const day = alert.createdAt.split("T")[0]
+  return `${alert.subjectProfileId}|${day}|${normalizeReasons(alert.reasons).join("|")}`
+}
+
+function buildShepherdAlert({
+  profile,
+  latestCheckIn,
+  intelligence,
+}: {
+  profile: Profile | null
+  latestCheckIn: CheckIn | null
+  intelligence: FormationIntelligence | null
+}): ShepherdAlert | null {
+  if (!profile || !latestCheckIn || !intelligence) return null
+
+  const reasons: string[] = []
+  let level: AlertLevel = "green"
+
+  // Rule set (demo)
+  if (latestCheckIn.condition === "crisis") {
+    level = "red"
+    reasons.push("Crisis condition detected in latest check-in.")
+  }
+
+  if (intelligence.burnout.risk === "high") {
+    level = level === "red" ? "red" : "amber"
+    reasons.push("High burnout risk detected.")
+  }
+
+  if (intelligence.trajectory.trend === "declining") {
+    level = ["red", "amber"].includes(level) ? level : "yellow"
+    reasons.push("Identity stability trajectory is declining.")
+  }
+
+  if (intelligence.volatility.pattern === "erratic") {
+    level = ["red", "amber"].includes(level) ? level : "yellow"
+    reasons.push("High emotional volatility pattern detected.")
+  }
+
+  // No reasons => green
+  if (reasons.length === 0) {
+    level = "green"
+    reasons.push("No acute risk signals detected.")
+  }
+
+  // Scripture anchors by level (66-book friendly defaults)
+  const scripture: ScriptureAnchor[] =
+    level === "red"
+      ? [
+          { ref: "Psalm 34:18", theme: "God near the brokenhearted" },
+          { ref: "Galatians 6:2", theme: "Bear one another’s burdens" },
+          { ref: "James 5:16", theme: "Prayer and confession for healing" },
+        ]
+      : level === "amber"
+      ? [
+          { ref: "Isaiah 41:10", theme: "Fear not, God upholds" },
+          { ref: "Matthew 11:28", theme: "Come for rest" },
+          { ref: "Hebrews 10:24–25", theme: "Do not neglect gathering" },
+        ]
+      : level === "yellow"
+      ? [
+          { ref: "John 15:5", theme: "Abide and bear fruit" },
+          { ref: "Romans 12:2", theme: "Renew the mind" },
+          { ref: "Proverbs 11:14", theme: "Safety in counsel" },
+        ]
+      : [{ ref: "Galatians 6:9", theme: "Do not grow weary" }]
+
+  return {
+    id: `alert-${profile.id}-${Date.now()}`,
+    createdAt: new Date().toISOString(),
+    level,
+    reasons,
+    scripture,
+    subjectProfileId: profile.id,
+    subjectName: profile.displayName,
+    subjectRole: profile.role,
+    subjectContext: profile.context,
+    latestCheckInId: latestCheckIn.id,
+    latestCheckInAt: latestCheckIn.createdAt,
+    trajectoryTrend: intelligence.trajectory.trend,
+    burnoutRisk: intelligence.burnout.risk,
+  }
+function upsertInboxFromAlert(inbox: ShepherdInboxItem[], alert: ShepherdAlert): ShepherdInboxItem[] {
+  const fp = alertFingerprint(alert)
+
+  const existingIndex = inbox.findIndex((i) => alertFingerprint(i.alert) === fp)
+
+  // If it already exists, escalate + refresh snapshot + bump updatedAt
+  if (existingIndex >= 0) {
+    const existing = inbox[existingIndex]
+    const now = new Date().toISOString()
+
+    // escalation rule: red > amber > yellow > green
+    const rank: Record<AlertLevel, number> = { green: 0, yellow: 1, amber: 2, red: 3 }
+    const escalatedLevel = rank[alert.level] > rank[existing.alert.level] ? alert.level : existing.alert.level
+
+    const merged: ShepherdInboxItem = {
+      ...existing,
+      updatedAt: now,
+      alert: {
+        ...alert,
+        level: escalatedLevel,
+      },
+      // If it was resolved/dismissed and the alert re-triggers same day, reopen it
+      status: ["resolved", "dismissed"].includes(existing.status) ? "new" : existing.status,
+    }
+
+    const copy = [...inbox]
+    copy[existingIndex] = merged
+    return copy
+  }
+
+  // Otherwise insert at top
+  const now = new Date().toISOString()
+  const newItem: ShepherdInboxItem = {
+    id: `inbox-${Date.now()}`,
+    createdAt: now,
+    updatedAt: now,
+    alert,
+    status: "new",
+  }
+
+  return [newItem, ...inbox]
+}
 }
 
 // ============================================================================
@@ -754,21 +951,30 @@ function checkProgressionGate(
   habits: Habit[],
   trajectory: IdentityTrajectory
 ): { stableDays: number; decliningDistress: boolean; habitConsistency: number; gateOpen: boolean } {
-  if (checkIns.length < 7) return { stableDays: 0, decliningDistress: false, habitConsistency: 0, gateOpen: false }
+  if (checkIns.length < 7) {
+    return { stableDays: 0, decliningDistress: false, habitConsistency: 0, gateOpen: false }
+  }
 
-  const last7 = checkIns.slice(0, 7)
-  const stableDays = last7.filter((ci) => ci.condition === "stable").length
+  const recent7 = checkIns.slice(0, 7)
+  const prior7 = checkIns.slice(7, 14)
 
-  const firstHalf = checkIns.slice(0, 7)
-  const secondHalf = checkIns.slice(7, 14)
-  const firstHalfDistress = firstHalf.filter((ci) => ci.distress === "moderate" || ci.distress === "severe").length
-  const secondHalfDistress = secondHalf.filter((ci) => ci.distress === "moderate" || ci.distress === "severe").length
-  const decliningDistress = secondHalf.length > 0 ? firstHalfDistress < secondHalfDistress : true
+  const stableDays = recent7.filter((ci) => ci.condition === "stable").length
 
-  const avgStreak = habits.length ? habits.reduce((sum, h) => sum + h.streak, 0) / habits.length : 0
+  const recent7Distress = recent7.filter((ci) => ci.distress === "moderate" || ci.distress === "severe").length
+  const prior7Distress = prior7.filter((ci) => ci.distress === "moderate" || ci.distress === "severe").length
+
+  // If we don't have a prior week, treat as "not worsening" (true),
+  // but you could also choose false to be stricter.
+  const decliningDistress = prior7.length > 0 ? recent7Distress < prior7Distress : true
+
+  const avgStreak = habits.length
+    ? habits.reduce((sum, h) => sum + (h.streak || 0), 0) / habits.length
+    : 0
+
   const habitConsistency = Math.min(100, Math.round((avgStreak / 7) * 100))
 
   const gateOpen = stableDays >= 7 && decliningDistress && habitConsistency >= 50
+
   return { stableDays, decliningDistress, habitConsistency, gateOpen }
 }
 
@@ -776,7 +982,8 @@ function calculateFormationIntelligence(checkIns: CheckIn[], habits: Habit[]): F
   const trajectory = calculateIdentityTrajectory(checkIns)
   const volatility = calculateEmotionalVolatility(checkIns)
 
-  const latestCheckIn = checkIns[0]
+  const latestCheckIn = checkIns[0] || null
+
   const burnout = latestCheckIn
     ? calculateBurnoutRiskV2(latestCheckIn.identityStability, latestCheckIn.distress, latestCheckIn.isolation)
     : { risk: "low" as BurnoutRisk, riskScore: 0, displayRiskScore: 0, distressWeight: 0, isolationWeight: 0, stabilityWeight: 0 }
@@ -797,6 +1004,43 @@ function calculateFormationIntelligence(checkIns: CheckIn[], habits: Habit[]): F
   }
 }
 
+// ============================================================================
+// FORMATION PATHWAY ROUTER
+// ============================================================================
+
+function routeFromFormation({
+  condition,
+  todaysAssignment,
+  intelligence,
+  gateStatus,
+}: {
+  condition: FormationCondition
+  todaysAssignment: Assignment | null
+  intelligence: FormationIntelligence | null
+  gateStatus: GateStatus | null
+}): View {
+
+  // 1) Burnout override
+  if (intelligence?.burnout.risk === "high") return "support"
+
+  // 2) Crisis always routes to support
+  if (condition === "crisis") return "support"
+
+  // 3) Incomplete assignment always comes first
+  if (todaysAssignment && !todaysAssignment.completed) return "assignments"
+
+  // 4) Gate protection — stability first
+  if (gateStatus && !gateStatus.stabilityGate) return "checkin"
+
+  // 5) Habit reinforcement
+  if (gateStatus && !gateStatus.habitsDoneToday) return "habits"
+
+  // 6) Walk plan engagement
+  if (gateStatus && !gateStatus.walkPlanDoneAny) return "walkplan"
+
+  // 7) Default home
+  return "dashboard"
+}
 // ============================================================================
 // HABITS
 // ============================================================================
@@ -921,6 +1165,7 @@ function TopNav({ currentView, onNavigate }: { currentView: View; onNavigate: (v
     { view: "walkplan", label: "Walk Plan" },
     { view: "habits", label: "Habits" },
     { view: "profile", label: "Profile" },
+    { view: "leader", label: "Leader" },
   ]
 
   return (
@@ -949,51 +1194,475 @@ function TopNav({ currentView, onNavigate }: { currentView: View; onNavigate: (v
 // ============================================================================
 
 const LOGO =
-  "https://storage.googleapis.com/msgsndr/vYqgPilfNu53zkQ5AEzm/media/695323bc7946d97bc9366881.png"
+  "https://storage.googleapis.com/msgsndr/vYqgPilfNu53zkQ5AEzm/media/695323bc7946d97bc9366881.png";
 
 function AppHeader({ profile }: { profile: Profile | null }) {
   return (
     <header className="bg-white border-b border-gray-200 px-4 py-4">
       <div className="max-w-4xl mx-auto flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <img src={LOGO} alt="Troika Ministries Logo" className="h-9 w-auto object-contain" />
+          <img
+            src={LOGO}
+            alt="Troika Ministries Logo"
+            className="h-9 w-auto object-contain"
+          />
           <div>
             <h1 className="text-lg font-semibold text-gray-900">TaMOS</h1>
-            {profile?.displayName && <p className="text-sm text-gray-600">Welcome, {profile.displayName}</p>}
+            {profile?.displayName && (
+              <p className="text-sm text-gray-600">
+                Welcome, {profile.displayName}
+              </p>
+            )}
           </div>
         </div>
       </div>
     </header>
+  );
+}
+
+function MiniFormationHeader({
+  intelligence,
+  nextView,
+  onGo,
+}: {
+  intelligence: FormationIntelligence | null
+  nextView: View
+  onGo: (v: View) => void
+}) {
+const title = intelligence
+  ? intelligence.stage.replace(/-/g, " ").replace(/\b\w/g, c => c.toUpperCase())
+  : "Awaiting First Check-in"
+  const subtitle = intelligence ? intelligence.stageDescription : "Complete a check-in to begin your formation loop."
+
+  return (
+    <div className="bg-white border-b border-gray-100 px-4 py-2">
+      <div className="max-w-4xl mx-auto flex items-center justify-between text-sm text-gray-700">
+        <div>
+          <div className="font-semibold text-gray-900">{title}</div>
+          <div className="text-xs text-gray-500">{subtitle}</div>
+        </div>
+
+        <button
+          onClick={() => onGo(nextView)}
+          className="px-3 py-1 rounded-md text-sm text-blue-600 hover:bg-blue-50 transition"
+        >
+          Go
+        </button>
+      </div>
+    </div>
   )
 }
 
-export default function Page() {
-  const [view, setView] = useState<View>("setup")
-  const [profile, setProfile] = useState<Profile | null>(null)
-  const [checkIns, setCheckIns] = useState<CheckIn[]>([])
-  const [habits, setHabits] = useState<Habit[]>([])
-  const [walkPlan, setWalkPlan] = useState<WalkPlanTask[]>([])
-  const [milestones, setMilestones] = useState<Milestone[]>([])
-  const [assignments, setAssignments] = useState<Assignment[]>([])
-  const [hydrated, setHydrated] = useState(false)
+// ============================================================================
+// SUPPORT COMPONENTS (DROP-IN)
+// ============================================================================
 
-  const [displayName, setDisplayName] = useState("")
-  const [context, setContext] = useState<Profile["context"]>("personal")
-  const [role, setRole] = useState<Profile["role"]>("individual")
-  const [accessCode, setAccessCode] = useState("")
+function FormationLoopMapPro({
+  intelligence,
+}: {
+  intelligence: FormationIntelligence | null
+}) {
+  if (!intelligence) return null
 
-  const [identityStability, setIdentityStability] = useState(7)
-  const [distress, setDistress] = useState<Distress>("none")
-  const [isolation, setIsolation] = useState<Isolation>("no")
-  const [note, setNote] = useState("")
+  const stages: { key: FormationStage; label: string }[] = [
+    { key: "crisis-stabilization", label: "Stabilize" },
+    { key: "acute-stabilization", label: "Ground" },
+    { key: "re-alignment", label: "Realign" },
+    { key: "strengthening", label: "Strengthen" },
+  ]
 
-  const [habitNoteModal, setHabitNoteModal] = useState<{ habitId: string; note: string } | null>(null)
-  const [taskNoteModal, setTaskNoteModal] = useState<{ taskId: string; note: string } | null>(null)
+  return (
+    <div className="bg-white rounded-lg shadow p-4 space-y-3">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <div className="text-xs text-gray-500">FORMATION LOOP</div>
+          <div className="text-sm font-semibold text-gray-900">
+            {intelligence.stage.replace(/-/g, " ")}
+          </div>
+          <div className="text-xs text-gray-500">{intelligence.stageDescription}</div>
+        </div>
 
-  const [assignmentResponse, setAssignmentResponse] = useState("")
-  const [intelligence, setIntelligence] = useState<FormationIntelligence | null>(null)
-  const [gateMetrics, setGateMetrics] = useState<GateMetrics | null>(null)
-  const [gateStatus, setGateStatus] = useState<GateStatus | null>(null)
+        <div className="text-right">
+          <div className="text-xs text-gray-500">Trend</div>
+          <div className="text-sm font-bold text-gray-900">{intelligence.trajectory.trend}</div>
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between gap-2">
+        {stages.map((s, i) => {
+          const active = intelligence.stage === s.key
+          return (
+            <div key={s.key} className="flex-1 flex items-center gap-2">
+              <div
+                className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold border ${
+                  active
+                    ? "bg-blue-600 text-white border-blue-700"
+                    : "bg-gray-100 text-gray-500 border-gray-300"
+                }`}
+              >
+                {i + 1}
+              </div>
+              <div className={`text-xs font-semibold ${active ? "text-blue-600" : "text-gray-500"}`}>
+                {s.label}
+              </div>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+// ============================================================================
+// FORMATION LOOP SYSTEM (DROP-IN)
+// ============================================================================
+
+type FormationLoopStep = {
+  key: FormationStage
+  label: string
+  short: string
+  view: View
+}
+
+const FORMATION_LOOP: FormationLoopStep[] = [
+  { key: "crisis-stabilization", label: "Crisis Stabilization", short: "Stabilize", view: "support" },
+  { key: "acute-stabilization", label: "Acute Stabilization", short: "Ground", view: "checkin" },
+  { key: "re-alignment", label: "Re-Alignment", short: "Realign", view: "walkplan" },
+  { key: "strengthening", label: "Strengthening", short: "Strengthen", view: "habits" },
+]
+
+function getLoopStepIndex(stage?: FormationStage) {
+  if (!stage) return -1
+  return FORMATION_LOOP.findIndex((s) => s.key === stage)
+}
+
+function FormationLoopSystem({
+  stage,
+  nextView,
+  onGo,
+  gateStatus,
+}: {
+  stage?: FormationStage
+  nextView?: View | null
+  onGo: (v: View) => void
+  gateStatus?: GateStatus | null
+}) {
+  const activeIndex = getLoopStepIndex(stage)
+  const next = nextView || (activeIndex >= 0 ? FORMATION_LOOP[activeIndex].view : "dashboard")
+
+  const chips: { label: string; ok: boolean }[] = [
+    { label: "Stability Gate", ok: !!gateStatus?.stabilityGate },
+    { label: "Habits Today", ok: !!gateStatus?.habitsDoneToday },
+    { label: "Assignment Today", ok: !!gateStatus?.assignmentDoneToday },
+    { label: "Walk Plan Any", ok: !!gateStatus?.walkPlanDoneAny },
+  ]
+
+  return (
+    <div className="space-y-3">
+      <FormationLoopMapCard stage={stage} onGo={onGo} nextView={next} />
+
+      <div className="bg-white rounded-lg shadow p-4">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <div className="text-xs text-gray-500">FORMATION PATH</div>
+            <div className="text-sm font-semibold text-gray-900">
+              Next recommended view:{" "}
+              <span className="text-blue-600">{next}</span>
+            </div>
+          </div>
+
+          <button
+            onClick={() => onGo(next)}
+            className="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 transition"
+          >
+            Go
+          </button>
+        </div>
+
+        <div className="mt-3 flex flex-wrap gap-2">
+          {chips.map((c) => (
+            <span
+              key={c.label}
+              className={`text-xs px-2 py-1 rounded-full border ${
+                c.ok
+                  ? "bg-green-50 text-green-700 border-green-200"
+                  : "bg-gray-50 text-gray-600 border-gray-200"
+              }`}
+            >
+              {c.ok ? "✓ " : "• "}
+              {c.label}
+            </span>
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function FormationLoopMapCard({
+  stage,
+  nextView,
+  onGo,
+}: {
+  stage?: FormationStage
+  nextView: View
+  onGo: (v: View) => void
+}) {
+  const activeIndex = getLoopStepIndex(stage)
+
+  return (
+    <div className="bg-white rounded-lg shadow p-4">
+      <div className="flex items-start justify-between gap-4 mb-3">
+        <div>
+          <div className="text-xs text-gray-500">FORMATION LOOP</div>
+          <div className="text-sm font-semibold text-gray-900">
+            {stage ? stage.replace("-", " ").replace("-", " ") : "Awaiting first check-in"}
+          </div>
+        </div>
+
+        <span className="text-xs px-2 py-1 rounded-full border bg-gray-50 text-gray-700 border-gray-200">
+          Loop v2.2
+        </span>
+      </div>
+
+      <div className="flex items-center justify-between gap-2">
+        {FORMATION_LOOP.map((s, i) => {
+          const active = i === activeIndex
+          const completed = activeIndex >= 0 && i < activeIndex
+          const isNext = s.view === nextView
+
+          return (
+            <div key={s.key} className="flex-1">
+              <button
+                onClick={() => onGo(s.view)}
+                className={`w-full rounded-lg p-3 border text-left transition ${
+                  active
+                    ? "border-blue-600 bg-blue-50"
+                    : completed
+                    ? "border-green-200 bg-green-50"
+                    : "border-gray-200 bg-white hover:bg-gray-50"
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <div className="text-xs text-gray-500">Step {i + 1}</div>
+
+                  {active && (
+                    <motion.span
+                      initial={{ opacity: 0.3 }}
+                      animate={{ opacity: 1 }}
+                      transition={{ duration: 0.6, repeat: Infinity, repeatType: "reverse" }}
+                      className="text-[10px] px-2 py-1 rounded-full bg-blue-600 text-white"
+                    >
+                      Active
+                    </motion.span>
+                  )}
+
+                  {!active && completed && (
+                    <span className="text-[10px] px-2 py-1 rounded-full bg-green-600 text-white">
+                      Done
+                    </span>
+                  )}
+
+                  {!active && !completed && isNext && (
+                    <motion.span
+                      initial={{ scale: 0.95, opacity: 0.6 }}
+                      animate={{ scale: 1, opacity: 1 }}
+                      transition={{ duration: 0.5, repeat: Infinity, repeatType: "reverse" }}
+                      className="text-[10px] px-2 py-1 rounded-full bg-yellow-400 text-black"
+                    >
+                      Next
+                    </motion.span>
+                  )}
+                </div>
+
+                <div className={`mt-1 text-sm font-bold ${active ? "text-blue-700" : "text-gray-900"}`}>
+                  {s.short}
+                </div>
+
+                <div className="mt-1 text-xs text-gray-600">
+                  Opens: <span className="font-semibold">{s.view}</span>
+                </div>
+              </button>
+
+              {i < FORMATION_LOOP.length - 1 && (
+                <div className="h-4 flex items-center justify-center">
+                  <div className={`h-[2px] w-full ${completed ? "bg-green-400" : "bg-gray-200"}`} />
+                </div>
+              )}
+            </div>
+          )
+        })}
+      </div>
+
+      <div className="mt-3 text-xs text-gray-500">
+        Tip: This loop is your “path of formation” — stability first, then rhythm, then strengthening.
+      </div>
+    </div>
+  )
+}
+function MilestoneBanner({ milestone }: { milestone?: Milestone }) {
+  if (!milestone || !milestone.achieved) return null
+
+  return (
+    <AnimatePresence>
+      <motion.div
+        initial={{ opacity: 0, y: 20, scale: 0.98 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={{ opacity: 0, y: 20, scale: 0.98 }}
+        transition={{ duration: 0.35 }}
+        className="bg-gradient-to-r from-green-500 to-emerald-500 text-white rounded-lg shadow-lg p-6 text-center"
+      >
+        <div className="text-sm uppercase tracking-wider opacity-90 mb-1">
+          Milestone Achieved
+        </div>
+        <div className="text-2xl font-bold mb-1">{milestone.title}</div>
+        <div className="text-sm opacity-90">{milestone.description}</div>
+      </motion.div>
+    </AnimatePresence>
+  )
+}
+// Duplicate legacy formation routing removed to avoid a second routeFromFormation implementation.
+// The canonical formation router (routeFromFormation) is declared earlier in this file.
+// (Intentionally left blank — legacy duplicate removed.)
+// ============================================================================
+// MILESTONE CELEBRATION SYSTEM
+// ============================================================================
+
+function MilestoneCelebration({ milestone }: { milestone?: Milestone }) {
+  if (!milestone || !milestone.achieved) return null
+
+  return (
+    <AnimatePresence>
+      <motion.div
+        initial={{ opacity: 0, scale: 0.92 }}
+        animate={{ opacity: 1, scale: 1 }}
+        exit={{ opacity: 0, scale: 0.92 }}
+        transition={{ duration: 0.5 }}
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm"
+      >
+        <motion.div
+          initial={{ y: 40, opacity: 0 }}
+          animate={{ y: 0, opacity: 1 }}
+          transition={{ delay: 0.15 }}
+          className="bg-white rounded-xl shadow-2xl p-8 max-w-md text-center space-y-4"
+        >
+          <div className="text-sm uppercase tracking-wider text-green-600 font-semibold">
+            Milestone Unlocked
+          </div>
+
+          <div className="text-3xl font-extrabold text-gray-900">
+            {milestone.title}
+          </div>
+
+          <div className="text-sm text-gray-600">
+            {milestone.description}
+          </div>
+
+          <motion.div
+            initial={{ scale: 0.8 }}
+            animate={{ scale: 1 }}
+            transition={{
+              repeat: Infinity,
+              repeatType: "reverse",
+              duration: 0.6,
+            }}
+            className="text-4xl"
+          >
+            🎉
+          </motion.div>
+
+          <button
+            onClick={() => window.location.reload()}
+            className="mt-4 px-6 py-2 bg-green-600 text-white rounded-lg font-semibold hover:bg-green-700 transition"
+          >
+            Continue
+          </button>
+        </motion.div>
+      </motion.div>
+    </AnimatePresence>
+  )
+}
+
+  // ================================
+  // NAV + FORMATION ROUTING HANDLERS
+  // ================================
+
+  const handleNavigate = (nextView: View) => {
+  if (nextView === view) return;
+  setView(nextView);
+  router.replace(`/?view=${nextView}`);
+};
+
+const ACTION_TO_VIEW: Record<NextBestStep["action"], View> = {
+  support: "support",
+  checkin: "checkin",
+  walkplan: "walkplan",
+  habits: "habits",
+  assignments: "assignments",
+}
+
+const handleNextBestStepAction = (action: NextBestStep["action"]) => {
+  handleNavigate(ACTION_TO_VIEW[action])
+}
+  const handleResetApp = () => {
+    clearAllData();
+    window.location.href = "/?view=setup";
+  };
+
+  const handleLoadDemoProfile = (key: string) => {
+    const preset = DEMO_PROFILES[key];
+    if (!preset) return;
+    resetDemoData(preset);
+  };
+
+  // ================================
+  // CORE STATE
+  // ================================
+
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [checkIns, setCheckIns] = useState<CheckIn[]>([]);
+  const [habits, setHabits] = useState<Habit[]>([]);
+  const [walkPlan, setWalkPlan] = useState<WalkPlanTask[]>([]);
+  const [milestones, setMilestones] = useState<Milestone[]>([]);
+  const [assignments, setAssignments] = useState<Assignment[]>([]);
+  const [hydrated, setHydrated] = useState(false);
+
+  const [displayName, setDisplayName] = useState("");
+  const [context, setContext] = useState<Profile["context"]>("personal");
+  const [role, setRole] = useState<Profile["role"]>("individual");
+  const [accessCode, setAccessCode] = useState("");
+
+  const [identityStability, setIdentityStability] = useState(7);
+  const [distress, setDistress] = useState<Distress>("none");
+  const [isolation, setIsolation] = useState<Isolation>("no");
+  const [note, setNote] = useState("");
+
+  const [habitNoteModal, setHabitNoteModal] = useState<{ habitId: string; note: string } | null>(null);
+  const [taskNoteModal, setTaskNoteModal] = useState<{ taskId: string; note: string } | null>(null);
+
+  const [assignmentResponse, setAssignmentResponse] = useState("");
+  const [intelligence, setIntelligence] = useState<FormationIntelligence | null>(null);
+  const [formationMemory, setFormationMemory] = useState<FormationMemory[]>([])
+  const [formationAnalytics, setFormationAnalytics] = useState<any>(null)
+  const [gateMetrics, setGateMetrics] = useState<GateMetrics | null>(null);
+  const [gateStatus, setGateStatus] = useState<GateStatus | null>(null);
+
+  const [inboxFilter, setInboxFilter] = useState<AlertStatus | "all">("all")
+  const [levelFilter, setLevelFilter] = useState<"all" | "red" | "amber">("all")
+
+// ================================
+// FORMATION MEMORY + PATHWAYS
+// ================================
+
+const memory7 = useMemo(() => {
+  if (!intelligence || !checkIns.length) return null
+  return buildFormationMemory({ checkIns, intelligence, windowDays: 7 })
+}, [checkIns, intelligence])
+
+const recommendedPathway = useMemo(() => {
+  if (!memory7) return null
+  return recommendPathway(memory7)
+}, [memory7])  
 
   useEffect(() => {
     const loadedProfile = loadProfile()
@@ -1034,18 +1703,111 @@ export default function Page() {
     setHydrated(true)
   }, [])
 
+useEffect(() => {
+  if (!hydrated) return;
+
+  const v = searchParams.get("view") as View | null;
+  if (!v || v === view) return;
+
+  const allowed: View[] = [
+    "setup",
+    "dashboard",
+    "checkin",
+    "walkplan",
+    "habits",
+    "support",
+    "profile",
+    "assignments",
+    "leader",
+  ];
+
+  if (allowed.includes(v)) {
+    setView(v);
+  }
+}, [hydrated, searchParams, view]);
+
+useEffect(() => {
+  if (!hydrated || checkIns.length === 0) return;
+
+  const intel = calculateFormationIntelligence(checkIns, habits);
+  setIntelligence(intel);
+
+  const metrics = calculateGateMetrics(checkIns);
+  setGateMetrics(metrics);
+
+  const status = calculateGateStatus(assignments, habits, walkPlan, metrics);
+  setGateStatus(status);
+
+}, [hydrated, checkIns, habits, assignments, walkPlan]);
+
+useEffect(() => {
+  if (!intelligence || !profile || checkIns.length === 0) return;
+
+  const latest = checkIns[0];
+
+  const alert = buildShepherdSignal({
+    burnout: intelligence.burnout.risk,
+    trend: intelligence.trajectory.trend,
+    volatility: intelligence.volatility.pattern,
+    condition: latest.condition,
+    subjectId: profile.id,
+    subjectName: profile.displayName,
+  });
+
+  if (alert) {
+    setShepherdInbox((prev) => pushInboxAlert(prev, alert));
+  }
+}, [intelligence?.stage]);
+
+  const mem7 = buildFormationMemory({ checkIns, intelligence: intel, windowDays: 7 })
+  const mem14 = buildFormationMemory({ checkIns, intelligence: intel, windowDays: 14 })
+  const mem30 = buildFormationMemory({ checkIns, intelligence: intel, windowDays: 30 })
+
+const memory = [mem7, mem14, mem30]
+setFormationMemory(memory)
+setFormationAnalytics(buildFormationAnalytics(memory))
+
+  const latest = checkIns[0] || null;
+
+  const alert = buildShepherdSignal({
+    burnout: intel.burnout.risk,
+    trend: intel.trajectory.trend,
+    volatility: intel.volatility.pattern,
+    condition: latest?.condition || "stable",
+    subjectId: profile?.id || "unknown",
+    subjectName: profile?.displayName || "Unknown",
+  });
+
+  if (alert) {
+    setShepherdInbox((prev) => pushInboxAlert(prev, alert));
+  }
+
+  const metrics = calculateGateMetrics(checkIns);
+  setGateMetrics(metrics);
+
+  const status = calculateGateStatus(assignments, habits, walkPlan, metrics);
+  setGateStatus(status);
+
+}, [checkIns, habits, assignments, walkPlan, profile]);
+
   useEffect(() => {
-    if (checkIns.length > 0) {
-      const intel = calculateFormationIntelligence(checkIns, habits)
-      setIntelligence(intel)
+  if (!shepherdAlert) return;
 
-      const metrics = calculateGateMetrics(checkIns)
-      setGateMetrics(metrics)
+  // Only store amber / red alerts (prevents noise)
+  if (shepherdAlert.level === "amber" || shepherdAlert.level === "red") {
+    pushLeaderAlert(shepherdAlert);
+  }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+}, [shepherdAlert?.id]);
 
-      const status = calculateGateStatus(assignments, habits, walkPlan, metrics)
-      setGateStatus(status)
-    }
-  }, [checkIns, habits, assignments, walkPlan])
+useEffect(() => {
+  if (!hydrated) return
+
+  const updated = assignShepherd(shepherdInbox, SHEPHERD_TEAM)
+  setShepherdInbox(updated)
+
+  saveShepherdInbox(updated)
+}, [hydrated, shepherdInbox])
 
   const handleSetupSubmit = () => {
     if (!displayName.trim()) return
@@ -1066,9 +1828,9 @@ export default function Page() {
       createdAt: new Date().toISOString(),
     }
 
-    saveProfile(newProfile)
-    setProfile(newProfile)
-    setView("dashboard")
+      saveProfile(newProfile)
+      setProfile(newProfile)
+      handleNavigate("dashboard")
   }
 
   const handleCheckInSubmit = () => {
@@ -1104,7 +1866,7 @@ export default function Page() {
     setIsolation("no")
     setNote("")
 
-    setView(newCheckIn.condition === "crisis" ? "support" : "dashboard")
+    handleNavigate(newCheckIn.condition === "crisis" ? "support" : "dashboard")
   }
 
   const handleToggleHabit = (habitId: string) => setHabitNoteModal({ habitId, note: "" })
@@ -1147,36 +1909,189 @@ export default function Page() {
     setTaskNoteModal(null)
   }
 
-  const handleCompleteAssignment = () => {
-    const todaysAssignment = getTodaysAssignment(assignments)
-    if (!todaysAssignment) return
+const handleCompleteAssignment = () => {
+  const todaysAssignment = getTodaysAssignment(assignments);
+  if (!todaysAssignment) return;
 
-    const updatedAssignments = assignments.map((a) =>
-      a.id === todaysAssignment.id
-        ? { ...a, completed: true, completedAt: new Date().toISOString(), userResponse: assignmentResponse.trim() || undefined }
-        : a
+  const updatedAssignments = assignments.map((a) =>
+    a.id === todaysAssignment.id
+      ? {
+          ...a,
+          completed: true,
+          completedAt: new Date().toISOString(),
+          userResponse: assignmentResponse.trim() || undefined,
+        }
+      : a
+  );
+
+  saveAssignments(updatedAssignments);
+  setAssignments(updatedAssignments);
+  setAssignmentResponse("");
+
+  // Smart formation routing after assignment completion
+  const latest = checkIns[0] || null;
+
+  if (!latest) {
+    handleNavigate("dashboard");
+  return;
+}
+
+const next = computeNextBestStep(
+  latest.condition,
+  getTodaysAssignment(updatedAssignments),
+  intelligence || undefined
+);
+
+handleNextBestStepAction(next.action);
+};
+
+// ================================
+// SHEPHERD INBOX STATE
+// ================================
+
+const [shepherdInbox, setShepherdInbox] = useState<ShepherdInboxItem[]>([])
+
+useEffect(() => {
+  const loaded = loadShepherdInbox()
+  const withAuto = applyAutoFollowUp(loaded)
+  setShepherdInbox(withAuto)
+  saveShepherdInbox(withAuto)
+}, [])
+
+
+// ================================
+// SHEPHERD ALERT ENGINE (CANONICAL)
+// ================================
+
+const [shepherdAlert, setShepherdAlert] = useState<ShepherdAlert | null>(null)
+
+useEffect(() => {
+  if (!profile || !checkIns.length || !intelligence) return
+
+  const alert = buildShepherdAlert({
+    profile,
+    latestCheckIn: checkIns[0],
+    intelligence,
+  })
+
+  setShepherdAlert(alert)
+}, [profile, checkIns, intelligence])
+
+useEffect(() => {
+  if (!shepherdAlert) return
+  if (shepherdAlert.level === "amber" || shepherdAlert.level === "red") {
+    setShepherdInbox((prev) =>
+      applyAutoFollowUp(upsertInboxFromAlert(prev, shepherdAlert))
     )
-    saveAssignments(updatedAssignments)
-    setAssignments(updatedAssignments)
-    setAssignmentResponse("")
-    setView("dashboard")
   }
+}, [shepherdAlert?.id])
 
-  const handleResetApp = () => {
-    if (confirm("Reset all data and return to setup? This cannot be undone.")) resetDemoData()
-  }
-  const handleLoadDemoProfile = (presetKey: string) => {
-    const preset = DEMO_PROFILES[presetKey]
-    if (!preset) return
-    if (confirm(`Load demo profile: ${preset.displayName}?\n\nThis will clear all current data.`)) {
-      resetDemoData(preset)
+// ============================================================================
+// SHEPHERD FOLLOW-UP SCHEDULER (DROP-IN) — v1
+// Adds: auto follow-up timestamps + overdue highlighting + daily digest helper
+// ============================================================================
+
+type FollowUpRule = {
+  level: AlertLevel
+  status: AlertStatus
+  hoursUntilFollowUp: number
+}
+
+const FOLLOW_UP_RULES: FollowUpRule[] = [
+  { level: "red", status: "new", hoursUntilFollowUp: 1 },
+  { level: "red", status: "acknowledged", hoursUntilFollowUp: 6 },
+  { level: "red", status: "in_progress", hoursUntilFollowUp: 24 },
+
+  { level: "amber", status: "new", hoursUntilFollowUp: 12 },
+  { level: "amber", status: "acknowledged", hoursUntilFollowUp: 24 },
+  { level: "amber", status: "in_progress", hoursUntilFollowUp: 48 },
+]
+
+function addHoursISO(baseISO: string, hours: number): string {
+  const d = new Date(baseISO)
+  d.setHours(d.getHours() + hours)
+  return d.toISOString()
+}
+
+function isOverdue(followUpAt?: string): boolean {
+  if (!followUpAt) return false
+  return new Date(followUpAt).getTime() <= Date.now()
+}
+
+function computeAutoFollowUpAt(item: ShepherdInboxItem): string | null {
+  if (item.status === "resolved" || item.status === "dismissed") return null
+  if (item.alert.level !== "red" && item.alert.level !== "amber") return null
+
+  const rule = FOLLOW_UP_RULES.find((r) => r.level === item.alert.level && r.status === item.status)
+  if (!rule) return null
+
+  // anchor: use updatedAt for status-driven followups (last action)
+  return addHoursISO(item.updatedAt || item.createdAt, rule.hoursUntilFollowUp)
+}
+
+function applyAutoFollowUp(inbox: ShepherdInboxItem[]): ShepherdInboxItem[] {
+  const now = new Date().toISOString()
+  let changed = false
+
+  const updated = inbox.map((item) => {
+    // do not mutate resolved/dismissed followups
+    if (item.status === "resolved" || item.status === "dismissed") {
+      // optional: clear followUpAt when closed
+      if (item.followUpAt) {
+        changed = true
+        return { ...item, followUpAt: undefined, updatedAt: now }
+      }
+      return item
     }
-  }
 
-  const handleNextBestStepAction = (action: NextBestStep["action"]) => setView(action)
-  const handleNavigate = (newView: View) => setView(newView)
+    // compute recommended follow-up
+    const auto = computeAutoFollowUpAt(item)
+    if (!auto) return item
 
-  // ========================================================================
+    // if missing OR if auto is sooner than existing (tighten schedule)
+    if (!item.followUpAt || new Date(auto).getTime() < new Date(item.followUpAt).getTime()) {
+      changed = true
+      return { ...item, followUpAt: auto, updatedAt: now }
+    }
+
+    return item
+  })
+
+  return changed ? updated : inbox
+}
+
+function getDueFollowUps(inbox: ShepherdInboxItem[], withinHours: number = 24): ShepherdInboxItem[] {
+  const now = Date.now()
+  const cutoff = now + withinHours * 60 * 60 * 1000
+
+  return inbox
+    .filter((i) => i.status !== "resolved" && i.status !== "dismissed")
+    .filter((i) => i.followUpAt)
+    .filter((i) => {
+      const t = new Date(i.followUpAt!).getTime()
+      return t <= cutoff
+    })
+    .sort((a, b) => new Date(a.followUpAt!).getTime() - new Date(b.followUpAt!).getTime())
+}
+
+function bumpFollowUp(inbox: ShepherdInboxItem[], id: string, hoursFromNow: number): ShepherdInboxItem[] {
+  const now = new Date().toISOString()
+  const next = addHoursISO(now, hoursFromNow)
+  return inbox.map((i) =>
+    i.id === id ? { ...i, followUpAt: next, updatedAt: now } : i
+  )
+}
+
+// ============================================================================
+// REQUIRED: Call this after any inbox mutation + after alert upsert
+// ============================================================================
+
+// 1) After upsertInboxFromAlert
+// setShepherdInbox(prev => applyAutoFollowUp(upsertInboxFromAlert(prev, shepherdAlert)))
+
+// 2) Also run once on hydrate (loads old inbox and ensures followups exist)
+
+// ========================================================================
   // LOADING
   // ========================================================================
 
@@ -1299,9 +2214,10 @@ export default function Page() {
     const todaysAssignment = getTodaysAssignment(assignments)
 
     return (
-      <main className="min-h-screen bg-gray-50">
-        <AppHeader profile={profile} />
-        <TopNav currentView={view} onNavigate={handleNavigate} />
+<main className="min-h-screen bg-gray-50">
+  <AppHeader profile={profile} />
+  <MiniFormationHeader intelligence={intelligence} onGo={handleNavigate} nextView={nextView ?? "dashboard"} />
+  <TopNav currentView={view} onNavigate={handleNavigate} />
 
         <div className="max-w-2xl mx-auto px-4 py-8">
           {todaysAssignment ? (
@@ -1321,7 +2237,7 @@ export default function Page() {
                 )}
 
                 <button
-                  onClick={() => setView("dashboard")}
+                  onClick={() => handleNavigate("dashboard")}
                   className="mt-6 bg-green-600 text-white px-8 py-3 rounded-lg font-medium hover:bg-green-700 transition-colors"
                 >
                   Return to Dashboard
@@ -1372,7 +2288,7 @@ export default function Page() {
                 </button>
 
                 <button
-                  onClick={() => setView("dashboard")}
+                  onClick={() => handleNavigate("dashboard")}
                   className="w-full border-2 border-gray-300 text-gray-700 py-3 rounded-lg font-medium hover:bg-gray-50 transition-colors"
                 >
                   Return to Dashboard
@@ -1384,7 +2300,7 @@ export default function Page() {
               <h2 className="text-2xl font-bold text-gray-900 mb-4">No Assignment Available</h2>
               <p className="text-gray-600 mb-6">Complete your first check-in to receive your daily assignment.</p>
               <button
-                onClick={() => setView("checkin")}
+                onClick={() => handleNavigate("checkin")}
                 className="bg-blue-600 text-white px-8 py-3 rounded-lg font-medium hover:bg-blue-700 transition-colors"
               >
                 Start Check-in
@@ -1406,7 +2322,8 @@ export default function Page() {
 
     return (
       <main className="min-h-screen bg-gray-50">
-        <AppHeader profile={profile} />
+      <AppHeader profile={profile} />
+<MiniFormationHeader intelligence={intelligence} onGo={handleNavigate} nextView={nextView ?? "dashboard"} />
         <TopNav currentView={view} onNavigate={handleNavigate} />
 
         <div className="max-w-2xl mx-auto px-4 py-8">
@@ -1482,108 +2399,388 @@ export default function Page() {
     )
   }
 
-  // ========================================================================
-  // DASHBOARD VIEW
-  // ========================================================================
+// ========================================================================
+// DASHBOARD VIEW
+// ========================================================================
 
-  if (view === "dashboard") {
-    const latestCheckIn = checkIns[0] || null
-    const todaysAssignment = getTodaysAssignment(assignments)
+if (view === "dashboard") {
+  const latestCheckIn = checkIns[0] || null
+  const todaysAssignment = getTodaysAssignment(assignments)
 
-    let displayNextBestStep = latestCheckIn?.nextBestStep
-    if (latestCheckIn && todaysAssignment && !todaysAssignment.completed) {
-      displayNextBestStep = computeNextBestStep(latestCheckIn.condition, todaysAssignment, intelligence || undefined)
-    }
-
-    const priorityStyle = displayNextBestStep ? getPriorityStyling(displayNextBestStep.priority) : null
-
-    const habitsCompletedToday = habits.filter((h) => isHabitCompletedToday(h)).length
-    const walkPlanCompleted = walkPlan.filter((t) => t.completed).length
-    const achievedMilestone = milestones.find((m) => m.achieved)
-
-    const currentLevelAllowed = profile && gateStatus ? getCurrentLevelAllowed(profile, gateStatus) : 1
-
-    const priorityStyles: Record<NextBestStep["priority"], string> = {
-      critical: "bg-red-600 text-white border-red-700",
-      high: "bg-orange-500 text-white border-orange-600",
-      medium: "bg-yellow-400 text-black border-yellow-500",
-      low: "bg-green-500 text-white border-green-600",
-    }
-
-    return (
-      <main className="min-h-screen bg-gray-50">
-        <AppHeader profile={profile} />
-        <TopNav currentView={view} onNavigate={handleNavigate} />
-
-        <div className="max-w-4xl mx-auto px-4 py-8 space-y-6">
-          {displayNextBestStep && priorityStyle && (
-            <div className={`${priorityStyle.bgColor} ${priorityStyle.textColor} rounded-lg shadow-lg p-6`}>
-              <div className="flex items-start justify-between mb-2">
-                <h2 className="text-sm font-medium opacity-90">NEXT BEST STEP</h2>
-                <div
-                  className={`px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wide border ${
-                    priorityStyles[displayNextBestStep.priority]
-                  }`}
-                >
-                  {displayNextBestStep.priority}
-                </div>
-              </div>
-
-              <h3 className="text-2xl font-bold mb-3">{displayNextBestStep.label}</h3>
-
-              <button
-                onClick={() => handleNextBestStepAction(displayNextBestStep!.action)}
-                className="bg-white px-6 py-2 rounded-lg font-medium hover:bg-opacity-90 transition"
-              >
-                Continue
-              </button>
-            </div>
-          )}
-
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <div className="bg-white p-4 rounded-lg shadow">
-              <div className="text-sm text-gray-600">Habits Today</div>
-              <div className="text-3xl font-bold text-blue-600">{habitsCompletedToday}</div>
-            </div>
-
-            <div className="bg-white p-4 rounded-lg shadow">
-              <div className="text-sm text-gray-600">Walk Plan</div>
-              <div className="text-3xl font-bold text-green-600">{walkPlanCompleted}</div>
-            </div>
-
-            <div className="bg-white p-4 rounded-lg shadow">
-              <div className="text-sm text-gray-600">Current Level</div>
-              <div className="text-3xl font-bold text-purple-600">{currentLevelAllowed}</div>
-            </div>
-
-            <div className="bg-white p-4 rounded-lg shadow">
-              <div className="text-sm text-gray-600">Milestone</div>
-              <div className="text-xl font-bold text-orange-600">{achievedMilestone ? "✓ Achieved" : "In Progress"}</div>
-            </div>
-          </div>
-
-          <div className="bg-white rounded-lg shadow p-4 flex items-center justify-between">
-            <div className="text-sm text-gray-700">
-              Need a fresh start? <span className="text-gray-500">This resets local demo data.</span>
-            </div>
-            <button onClick={handleResetApp} className="px-4 py-2 rounded-lg border border-gray-300 hover:bg-gray-50 text-sm">
-              Reset
-            </button>
-          </div>
-        </div>
-      </main>
+  let displayNextBestStep = latestCheckIn?.nextBestStep
+  if (latestCheckIn && todaysAssignment && !todaysAssignment.completed) {
+    displayNextBestStep = computeNextBestStep(
+      latestCheckIn.condition,
+      todaysAssignment,
+      intelligence || undefined
     )
   }
+
+  const nextView = latestCheckIn
+    ? routeFromFormation({
+        condition: latestCheckIn.condition,
+        todaysAssignment,
+        intelligence,
+        gateStatus,
+      })
+    : null
+
+  const priorityStyle = displayNextBestStep
+    ? getPriorityStyling(displayNextBestStep.priority)
+    : null
+
+  const habitsCompletedToday = habits.filter((h) => isHabitCompletedToday(h)).length
+  const walkPlanCompleted = walkPlan.filter((t) => t.completed).length
+  const achievedMilestone = milestones.find((m) => m.achieved)
+
+  const currentLevelAllowed =
+    profile && gateStatus ? getCurrentLevelAllowed(profile, gateStatus) : 1
+
+  const priorityStyles: Record<NextBestStep["priority"], string> = {
+    critical: "bg-red-600 text-white border-red-700",
+    high: "bg-orange-500 text-white border-orange-600",
+    medium: "bg-yellow-400 text-black border-yellow-500",
+    low: "bg-green-500 text-white border-green-600",
+  }
+
+    return (
+    <main className="min-h-screen bg-gray-50">
+<>
+  <AppHeader profile={profile} />
+  {latestCheckIn && (
+    <MiniFormationHeader
+      intelligence={intelligence}
+      onGo={handleNavigate}
+      nextView={nextView ?? "dashboard"}
+    />
+  )}
+</>
+      <TopNav currentView={view} onNavigate={handleNavigate} />
+
+      <div className="max-w-4xl mx-auto px-4 py-8 space-y-6">
+        {/* Milestone Banner (Animated) */}
+        <MilestoneBanner milestone={achievedMilestone} />
+        <MilestoneCelebration milestone={achievedMilestone} />
+
+        {/* Formation Loop System (show after first check-in) */}
+{latestCheckIn && (
+  <div className="space-y-4">
+    <FormationLoopMapPro intelligence={intelligence} />
+    <FormationLoopSystem
+      stage={intelligence?.stage}
+      nextView={nextView}
+      onGo={handleNavigate}
+      gateStatus={gateStatus}
+    />
+  </div>
+)}
+        {/* Next Best Step */}
+        {displayNextBestStep && priorityStyle && (
+          <div className={`${priorityStyle.bgColor} ${priorityStyle.textColor} rounded-lg shadow-lg p-6`}>
+            <div className="flex items-start justify-between mb-2">
+              <h2 className="text-sm font-medium opacity-90">NEXT BEST STEP</h2>
+              <div
+                className={`px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wide border ${
+                  priorityStyles[displayNextBestStep.priority]
+                }`}
+              >
+                {displayNextBestStep.priority}
+              </div>
+            </div>
+
+            <h3 className="text-2xl font-bold mb-3">{displayNextBestStep.label}</h3>
+
+            <button
+              onClick={() => handleNextBestStepAction(displayNextBestStep.action)}
+              className="bg-white text-green-700 border border-white px-6 py-2 rounded-lg font-semibold hover:bg-gray-100 transition shadow"
+            >
+              Continue
+            </button>
+          </div>
+        )}
+
+        {/* Metrics Grid */}
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="bg-white p-4 rounded-lg shadow">
+            <div className="text-sm text-gray-600">Habits Today</div>
+            <div className="text-3xl font-bold text-blue-600">{habitsCompletedToday}</div>
+          </div>
+
+          <div className="bg-white p-4 rounded-lg shadow">
+            <div className="text-sm text-gray-600">Walk Plan</div>
+            <div className="text-3xl font-bold text-green-600">{walkPlanCompleted}</div>
+          </div>
+
+          <div className="bg-white p-4 rounded-lg shadow">
+            <div className="text-sm text-gray-600">Current Level</div>
+            <div className="text-3xl font-bold text-purple-600">{currentLevelAllowed}</div>
+          </div>
+
+          <div className="bg-white p-4 rounded-lg shadow">
+            <div className="text-sm text-gray-600">Milestone</div>
+            <div className="text-xl font-bold text-orange-600">
+              {achievedMilestone ? "✓ Achieved" : "In Progress"}
+            </div>
+          </div>
+        </div>
+
+        {/* Reset */}
+        <div className="bg-white rounded-lg shadow p-4 flex items-center justify-between">
+          <div className="text-sm text-gray-700">
+            Need a fresh start? <span className="text-gray-500">This resets local demo data.</span>
+          </div>
+          <button
+            onClick={handleResetApp}
+            className="px-4 py-2 rounded-lg border border-gray-300 hover:bg-gray-50 text-sm"
+          >
+            Reset
+          </button>
+        </div>
+      </div>
+    </main>
+  )
+}
+
+// ========================================================================
+// LEADER DASHBOARD VIEW
+// ========================================================================
+
+if (view === "leader") {
+  return (
+    <main className="min-h-screen bg-gray-50">
+      <AppHeader profile={profile} />
+      <MiniFormationHeader
+        intelligence={intelligence}
+        onGo={handleNavigate}
+        nextView="dashboard"
+      />
+      <TopNav currentView={view} onNavigate={handleNavigate} />
+
+      <div className="max-w-5xl mx-auto px-4 py-8">
+        <ShepherdDashboard />
+      </div>
+    </main>
+  )
+}
+
+  const dueNext24 = getDueFollowUps(filteredInbox, 24)
+
+  return (
+    <main className="min-h-screen bg-gray-50">
+      <AppHeader profile={profile} />
+      <MiniFormationHeader
+        intelligence={intelligence}
+        onGo={handleNavigate}
+        nextView={nextView ?? "dashboard"}
+      />
+      <TopNav currentView={view} onNavigate={handleNavigate} />
+
+      <div className="max-w-5xl mx-auto px-4 py-8 space-y-6">
+        <h2 className="text-2xl font-bold">Leader Dashboard</h2>
+
+        {/* Follow-ups Due */}
+        <div className="bg-white rounded-lg shadow p-6">
+          <div className="flex items-center justify-between">
+            <h3 className="font-semibold">Follow-ups Due (next 24h)</h3>
+            <span className="text-xs px-2 py-1 rounded border bg-gray-50">
+              {dueNext24.length}
+            </span>
+          </div>
+
+          {dueNext24.length === 0 ? (
+            <div className="mt-3 text-sm text-gray-600">No follow-ups due soon.</div>
+          ) : (
+            <div className="mt-4 space-y-3">
+              {dueNext24.slice(0, 6).map((item) => (
+                <div
+                  key={item.id}
+                  className="flex items-center justify-between gap-3 border border-gray-200 rounded-lg p-3"
+                >
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-gray-900 truncate">
+                      {item.alert.subjectName}
+                    </div>
+                    <div className="text-xs text-gray-600 truncate">
+                      {item.alert.level.toUpperCase()} • {item.status.replace("_", " ")}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {item.followUpAt && (
+                      <span
+                        className={`text-[10px] px-2 py-1 rounded-full border ${
+                          isOverdue(item.followUpAt)
+                            ? "bg-red-50 text-red-700 border-red-200"
+                            : "bg-yellow-50 text-yellow-800 border-yellow-200"
+                        }`}
+                      >
+                        {isOverdue(item.followUpAt) ? "Overdue" : "Due Soon"} •{" "}
+                        {formatDate(item.followUpAt)}
+                      </span>
+                    )}
+
+                    <button
+                      onClick={() =>
+                        setShepherdInbox((prev) => bumpFollowUp(prev, item.id, 24))
+                      }
+                      className="text-xs px-3 py-2 rounded-lg border border-gray-300 hover:bg-gray-50"
+                    >
+                      Snooze 24h
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Shepherd Alerts Panel */}
+        <div
+          className={`rounded-lg shadow p-6 border-2 ${
+            shepherdAlert?.level === "red"
+              ? "bg-red-50 border-red-300"
+              : shepherdAlert?.level === "amber"
+              ? "bg-orange-50 border-orange-300"
+              : shepherdAlert?.level === "yellow"
+              ? "bg-yellow-50 border-yellow-300"
+              : "bg-green-50 border-green-300"
+          }`}
+        >
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-lg font-bold">Shepherd Alert</h3>
+            <span className="text-sm font-semibold uppercase">
+              {shepherdAlert?.level}
+            </span>
+          </div>
+
+          <ul className="list-disc list-inside text-sm space-y-1 mb-3">
+            {shepherdAlert?.reasons.map((r, i) => (
+              <li key={i}>{r}</li>
+            ))}
+          </ul>
+
+          <div className="bg-white p-6 rounded-lg shadow">
+            <div className="flex items-center justify-between">
+              <h3 className="font-semibold">Current Shepherd Alert</h3>
+              <span className="text-xs px-2 py-1 rounded border">
+                {shepherdAlert?.level.toUpperCase()}
+              </span>
+            </div>
+
+            <ul className="mt-3 text-sm list-disc list-inside space-y-1">
+              {shepherdAlert?.reasons.map((r, i) => (
+                <li key={i}>{r}</li>
+              ))}
+            </ul>
+
+            <div className="mt-4 text-sm">
+              <div className="font-semibold mb-1">Scripture Anchors</div>
+              <ul className="list-disc list-inside space-y-1">
+                {shepherdAlert?.scripture.map((s, i) => (
+                  <li key={i}>
+                    {s.ref} — {s.theme}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+
+          <div className="bg-white p-6 rounded-lg shadow mt-4">
+            <h3 className="font-semibold">Recommended Discipleship Pathway</h3>
+
+            <div className="mt-2 text-lg font-bold">
+              {recommendedPathway?.title}
+            </div>
+
+            <div className="text-sm text-gray-600">
+              {recommendedPathway?.description}
+            </div>
+
+            <div className="mt-4 text-sm">
+              <div className="font-semibold mb-1">Scripture Arc</div>
+              <div className="flex flex-wrap gap-2">
+                {recommendedPathway?.scriptureArc?.map((ref) => (
+                  <span key={ref} className="text-xs px-2 py-1 rounded border bg-gray-50">
+                    {ref}
+                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="bg-white rounded p-4 text-sm mt-4">
+            <div className="font-semibold mb-2">Recommended Actions:</div>
+            <ul className="list-disc list-inside space-y-1">
+              {shepherdAlert?.recommendedActions?.steps?.map((s, i) => (
+                <li key={i}>{s}</li>
+              ))}
+            </ul>
+          </div>
+        </div>
+
+        {/* Metrics */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="bg-white p-5 rounded-lg shadow">
+            <div className="text-sm text-gray-500">Total Check-ins</div>
+            <div className="text-3xl font-bold text-blue-600">{checkIns.length}</div>
+          </div>
+
+          <div className="bg-white p-5 rounded-lg shadow">
+            <div className="text-sm text-gray-500">Burnout Risk</div>
+            <div
+              className={`text-3xl font-bold ${
+                intelligence?.burnout.risk === "high"
+                  ? "text-red-600"
+                  : intelligence?.burnout.risk === "medium"
+                  ? "text-orange-500"
+                  : "text-green-600"
+              }`}
+            >
+              {intelligence?.burnout.risk.toUpperCase()}
+            </div>
+          </div>
+
+          <div className="bg-white p-5 rounded-lg shadow">
+            <div className="text-sm text-gray-500">Trajectory</div>
+            <div className="text-3xl font-bold text-purple-600">
+              {intelligence?.trajectory.trend}
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-white p-6 rounded-lg shadow">
+          <h3 className="font-semibold mb-3">Formation Intelligence</h3>
+
+          <div className="grid grid-cols-2 gap-4 text-sm">
+            <div>
+              7 Day Avg: <b>{intelligence?.trajectory.sevenDayAverage}</b>
+            </div>
+            <div>
+              14 Day Avg: <b>{intelligence?.trajectory.fourteenDayAverage}</b>
+            </div>
+            <div>
+              7 Day Slope: <b>{String(intelligence?.trajectory.sevenDaySlope)}</b>
+            </div>
+            <div>
+              Volatility: <b>{intelligence?.volatility.pattern}</b>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  )
+}
 
   // ========================================================================
   // HABITS VIEW
   // ========================================================================
 
-  if (view === "habits") {
-    return (
-      <main className="min-h-screen bg-gray-50">
-        <AppHeader profile={profile} />
-        <TopNav currentView={view} onNavigate={handleNavigate} />
+if (view === "habits") {
+  return (
+    <main className="min-h-screen bg-gray-50">
+      <AppHeader profile={profile} />
+      <MiniFormationHeader intelligence={intelligence} onGo={handleNavigate} nextView={nextView ?? "dashboard"} />
+      <TopNav currentView={view} onNavigate={handleNavigate} />
 
         <div className="max-w-3xl mx-auto px-4 py-8 space-y-4">
           <div className="bg-white rounded-lg shadow p-6">
@@ -1650,26 +2847,27 @@ export default function Page() {
   // WALK PLAN VIEW
   // ========================================================================
 
-  if (view === "walkplan") {
-    const grouped: Record<WalkPlanCategory, WalkPlanTask[]> = {
-      identity: [],
-      repair: [],
-      boundary: [],
-      support: [],
-    }
-    walkPlan.forEach((t) => grouped[t.category].push(t))
+if (view === "walkplan") {
+  const grouped: Record<WalkPlanCategory, WalkPlanTask[]> = {
+    identity: [],
+    repair: [],
+    boundary: [],
+    support: [],
+  }
+  walkPlan.forEach((t) => grouped[t.category].push(t))
 
-    const categoryLabel: Record<WalkPlanCategory, string> = {
-      identity: "Identity",
-      repair: "Repair",
-      boundary: "Boundaries",
-      support: "Support",
-    }
+  const categoryLabel: Record<WalkPlanCategory, string> = {
+    identity: "Identity",
+    repair: "Repair",
+    boundary: "Boundaries",
+    support: "Support",
+  }
 
-    return (
-      <main className="min-h-screen bg-gray-50">
-        <AppHeader profile={profile} />
-        <TopNav currentView={view} onNavigate={handleNavigate} />
+  return (
+    <main className="min-h-screen bg-gray-50">
+      <AppHeader profile={profile} />
+      <MiniFormationHeader intelligence={intelligence} onGo={handleNavigate} nextView={nextView ?? "dashboard"} />
+      <TopNav currentView={view} onNavigate={handleNavigate} />
 
         <div className="max-w-3xl mx-auto px-4 py-8 space-y-4">
           <div className="bg-white rounded-lg shadow p-6">
@@ -1751,11 +2949,12 @@ export default function Page() {
   // SUPPORT VIEW
   // ========================================================================
 
-  if (view === "support") {
-    return (
-      <main className="min-h-screen bg-gray-50">
-        <AppHeader profile={profile} />
-        <TopNav currentView={view} onNavigate={handleNavigate} />
+if (view === "support") {
+  return (
+    <main className="min-h-screen bg-gray-50">
+      <AppHeader profile={profile} />
+      <MiniFormationHeader intelligence={intelligence} onGo={handleNavigate} nextView={nextView ?? "dashboard"} />
+      <TopNav currentView={view} onNavigate={handleNavigate} />
 
         <div className="max-w-2xl mx-auto px-4 py-8 space-y-4">
           <div className="bg-red-50 border-2 border-red-200 rounded-lg p-6">
@@ -1777,14 +2976,14 @@ export default function Page() {
             </a>
 
             <button
-              onClick={() => setView("checkin")}
+              onClick={() => handleNavigate("checkin")}
               className="w-full border-2 border-gray-300 text-gray-700 py-3 rounded-lg font-medium hover:bg-gray-50 transition-colors"
             >
               Go to Check-in
             </button>
 
             <button
-              onClick={() => setView("dashboard")}
+              onClick={() => handleNavigate("dashboard")}
               className="w-full border-2 border-gray-300 text-gray-700 py-3 rounded-lg font-medium hover:bg-gray-50 transition-colors"
             >
               Back to Dashboard
@@ -1799,11 +2998,12 @@ export default function Page() {
   // PROFILE VIEW
   // ========================================================================
 
-  if (view === "profile") {
-    return (
-      <main className="min-h-screen bg-gray-50">
-        <AppHeader profile={profile} />
-        <TopNav currentView={view} onNavigate={handleNavigate} />
+if (view === "profile") {
+  return (
+    <main className="min-h-screen bg-gray-50">
+      <AppHeader profile={profile} />
+      <MiniFormationHeader intelligence={intelligence} onGo={handleNavigate} nextView={nextView ?? "dashboard"} />
+      <TopNav currentView={view} onNavigate={handleNavigate} />
 
         <div className="max-w-2xl mx-auto px-4 py-8 space-y-4">
           <div className="bg-white rounded-lg shadow p-6 space-y-3">
@@ -1835,7 +3035,7 @@ export default function Page() {
                     Reset App Data
                   </button>
                   <button
-                    onClick={() => setView("dashboard")}
+                    onClick={() => handleNavigate("dashboard")}
                     className="flex-1 bg-blue-600 text-white rounded-lg py-2 text-sm hover:bg-blue-700"
                   >
                     Back
@@ -1850,25 +3050,26 @@ export default function Page() {
       </main>
     )
   }
-
-  // ========================================================================
-  // FALLBACK
-  // ========================================================================
-
-  return (
-    <main className="min-h-screen bg-gray-50">
-      <AppHeader profile={profile} />
-      <div className="max-w-2xl mx-auto px-4 py-10">
-        <div className="bg-white rounded-lg shadow p-6">
-          <div className="font-semibold text-gray-900">Unknown view</div>
-          <button
-            onClick={() => setView("dashboard")}
-            className="mt-4 bg-blue-600 text-white px-4 py-2 rounded-lg text-sm hover:bg-blue-700"
-          >
-            Go to Dashboard
-          </button>
+    // ========================================================================
+    // FALLBACK
+    // ========================================================================
+  
+    return (
+<main className="min-h-screen bg-gray-50">
+  <AppHeader profile={profile} />
+  <MiniFormationHeader intelligence={intelligence} onGo={handleNavigate} nextView={nextView ?? "dashboard"} />
+  <TopNav currentView={view} onNavigate={handleNavigate} />
+  <div className="max-w-2xl mx-auto px-4 py-10">
+          <div className="bg-white rounded-lg shadow p-6">
+            <div className="font-semibold text-gray-900">Unknown view</div>
+            <button
+              onClick={() => handleNavigate("dashboard")}
+              className="mt-4 bg-blue-600 text-white px-4 py-2 rounded-lg text-sm hover:bg-blue-700"
+            >
+              Go to Dashboard
+            </button>
+          </div>
         </div>
-      </div>
-    </main>
-  )
-}
+      </main>
+    )
+  }
