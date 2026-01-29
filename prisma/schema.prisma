@@ -196,6 +196,7 @@ enum UserStatus {
   PROBATION_30
   SUSPENDED
 }
+
 // ============================================================================
 // KOS MODELS (NEW TABLES) — SAFE ADD ONLY
 // ============================================================================
@@ -209,10 +210,10 @@ model KosCheckIn {
   isolation         String
   note              String?
 
-  condition         String
-  burnoutRisk       String
-  volatility        String?
-  trajectory        String?
+  condition   String
+  burnoutRisk String
+  volatility  String?
+  trajectory  String?
 
   @@index([userId, createdAt])
   @@map("KosCheckIn")
@@ -248,20 +249,20 @@ model KosAssignment {
 }
 
 model KosShepherdInboxItem {
-  id          String   @id @default(cuid())
-  leaderId    String
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id        String   @id @default(cuid())
+  leaderId  String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   subjectId   String
   subjectName String
 
-  level       String
-  status      String   @default("new")
-  reasons     Json
-  scripture   Json
-  actions     Json
-  followUpAt  DateTime?
+  level      String
+  status     String    @default("new")
+  reasons    Json
+  scripture  Json
+  actions    Json
+  followUpAt DateTime?
 
   @@index([leaderId, updatedAt])
   @@index([leaderId, status])

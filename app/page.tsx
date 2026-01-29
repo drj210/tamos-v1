@@ -4,12 +4,18 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 
-import { buildFormationMemory } from "@/app/lib/formation/memory";
-import { recommendPathway } from "@/app/lib/formation/pathways";
-import { pushLeaderAlert } from "@/app/lib/store/leaderStore";
-import ShepherdDashboard from "@/components/leader/ShepherdDashboard";
-import { FormationMemory } from "@/lib/formation/memory";
+import { routeFromFormation } from "@/lib/formation/flow";
+import { buildFormationMemory } from "@/lib/formation/memory";
 import { buildFormationAnalytics } from "@/lib/formation/analytics";
+import { recommendPathway } from "@/lib/formation/pathways";
+
+import { calculateCommunitySignals } from "@/lib/community/signals";
+import { buildCollectiveIntel } from "@/lib/community/collective";
+import { recommendTeaching } from "@/lib/community/teaching";
+
+import { pushLeaderAlert } from "@/lib/store/leaderStore";
+
+import ShepherdDashboard from "@/components/leader/ShepherdDashboard";
 
 // ============================================================================
 // TYPES
@@ -393,20 +399,22 @@ function clearAllData() {
 }
 
 function resetDemoData(profilePreset?: DemoProfilePreset) {
-  clearAllData()
+  clearAllData();
+
   if (profilePreset) {
     const newProfile: Profile = {
-  ...
-  createdAt: new Date().toISOString(),
-}
+      id: `profile-${Date.now()}`,
+      displayName: profilePreset.displayName ?? "Unknown",
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
 
-localStorage.removeItem(STORAGE_KEYS.shepherdInbox)
-
-    saveProfile(newProfile)
+    localStorage.removeItem(STORAGE_KEYS.shepherdInbox);
+    saveProfile(newProfile);
   }
-  window.location.reload()
-}
 
+  window.location.reload();
+}
 // ============================================================================
 // DATE HELPERS
 // ============================================================================
@@ -1755,7 +1763,6 @@ useEffect(() => {
   });
 
   if (alert) {
-    setShepherdInbox((prev) => pushInboxAlert(prev, alert));
   }
 }, [intelligence?.stage]);
 
@@ -1763,9 +1770,15 @@ useEffect(() => {
   const mem14 = buildFormationMemory({ checkIns, intelligence: intel, windowDays: 14 })
   const mem30 = buildFormationMemory({ checkIns, intelligence: intel, windowDays: 30 })
 
-const memory = [mem7, mem14, mem30]
-setFormationMemory(memory)
-setFormationAnalytics(buildFormationAnalytics(memory))
+useEffect(() => {
+  if (!hydrated || checkIns.length === 0) return;
+
+  const intel = calculateFormationIntelligence(checkIns, habits);
+  setIntelligence(intel);
+
+  const memory = [mem7, mem14, mem30];
+  setFormationMemory(memory);
+  setFormationAnalytics(buildFormationAnalytics(memory));
 
   const latest = checkIns[0] || null;
 
@@ -1779,7 +1792,6 @@ setFormationAnalytics(buildFormationAnalytics(memory))
   });
 
   if (alert) {
-    setShepherdInbox((prev) => pushInboxAlert(prev, alert));
   }
 
   const metrics = calculateGateMetrics(checkIns);
@@ -1787,8 +1799,7 @@ setFormationAnalytics(buildFormationAnalytics(memory))
 
   const status = calculateGateStatus(assignments, habits, walkPlan, metrics);
   setGateStatus(status);
-
-}, [checkIns, habits, assignments, walkPlan, profile]);
+}, [hydrated, checkIns, habits, assignments, walkPlan, profile, mem7, mem14, mem30]);
 
   useEffect(() => {
   if (!shepherdAlert) return;
@@ -2058,20 +2069,6 @@ function applyAutoFollowUp(inbox: ShepherdInboxItem[]): ShepherdInboxItem[] {
   })
 
   return changed ? updated : inbox
-}
-
-function getDueFollowUps(inbox: ShepherdInboxItem[], withinHours: number = 24): ShepherdInboxItem[] {
-  const now = Date.now()
-  const cutoff = now + withinHours * 60 * 60 * 1000
-
-  return inbox
-    .filter((i) => i.status !== "resolved" && i.status !== "dismissed")
-    .filter((i) => i.followUpAt)
-    .filter((i) => {
-      const t = new Date(i.followUpAt!).getTime()
-      return t <= cutoff
-    })
-    .sort((a, b) => new Date(a.followUpAt!).getTime() - new Date(b.followUpAt!).getTime())
 }
 
 function bumpFollowUp(inbox: ShepherdInboxItem[], id: string, hoursFromNow: number): ShepherdInboxItem[] {
@@ -2552,223 +2549,15 @@ if (view === "leader") {
       <MiniFormationHeader
         intelligence={intelligence}
         onGo={handleNavigate}
-        nextView="dashboard"
-      />
-      <TopNav currentView={view} onNavigate={handleNavigate} />
-
-      <div className="max-w-5xl mx-auto px-4 py-8">
-        <ShepherdDashboard />
-      </div>
-    </main>
-  )
-}
-
-  const dueNext24 = getDueFollowUps(filteredInbox, 24)
-
-  return (
-    <main className="min-h-screen bg-gray-50">
-      <AppHeader profile={profile} />
-      <MiniFormationHeader
-        intelligence={intelligence}
-        onGo={handleNavigate}
         nextView={nextView ?? "dashboard"}
       />
       <TopNav currentView={view} onNavigate={handleNavigate} />
 
-      <div className="max-w-5xl mx-auto px-4 py-8 space-y-6">
-        <h2 className="text-2xl font-bold">Leader Dashboard</h2>
-
-        {/* Follow-ups Due */}
-        <div className="bg-white rounded-lg shadow p-6">
-          <div className="flex items-center justify-between">
-            <h3 className="font-semibold">Follow-ups Due (next 24h)</h3>
-            <span className="text-xs px-2 py-1 rounded border bg-gray-50">
-              {dueNext24.length}
-            </span>
-          </div>
-
-          {dueNext24.length === 0 ? (
-            <div className="mt-3 text-sm text-gray-600">No follow-ups due soon.</div>
-          ) : (
-            <div className="mt-4 space-y-3">
-              {dueNext24.slice(0, 6).map((item) => (
-                <div
-                  key={item.id}
-                  className="flex items-center justify-between gap-3 border border-gray-200 rounded-lg p-3"
-                >
-                  <div className="min-w-0">
-                    <div className="text-sm font-semibold text-gray-900 truncate">
-                      {item.alert.subjectName}
-                    </div>
-                    <div className="text-xs text-gray-600 truncate">
-                      {item.alert.level.toUpperCase()} • {item.status.replace("_", " ")}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    {item.followUpAt && (
-                      <span
-                        className={`text-[10px] px-2 py-1 rounded-full border ${
-                          isOverdue(item.followUpAt)
-                            ? "bg-red-50 text-red-700 border-red-200"
-                            : "bg-yellow-50 text-yellow-800 border-yellow-200"
-                        }`}
-                      >
-                        {isOverdue(item.followUpAt) ? "Overdue" : "Due Soon"} •{" "}
-                        {formatDate(item.followUpAt)}
-                      </span>
-                    )}
-
-                    <button
-                      onClick={() =>
-                        setShepherdInbox((prev) => bumpFollowUp(prev, item.id, 24))
-                      }
-                      className="text-xs px-3 py-2 rounded-lg border border-gray-300 hover:bg-gray-50"
-                    >
-                      Snooze 24h
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Shepherd Alerts Panel */}
-        <div
-          className={`rounded-lg shadow p-6 border-2 ${
-            shepherdAlert?.level === "red"
-              ? "bg-red-50 border-red-300"
-              : shepherdAlert?.level === "amber"
-              ? "bg-orange-50 border-orange-300"
-              : shepherdAlert?.level === "yellow"
-              ? "bg-yellow-50 border-yellow-300"
-              : "bg-green-50 border-green-300"
-          }`}
-        >
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="text-lg font-bold">Shepherd Alert</h3>
-            <span className="text-sm font-semibold uppercase">
-              {shepherdAlert?.level}
-            </span>
-          </div>
-
-          <ul className="list-disc list-inside text-sm space-y-1 mb-3">
-            {shepherdAlert?.reasons.map((r, i) => (
-              <li key={i}>{r}</li>
-            ))}
-          </ul>
-
-          <div className="bg-white p-6 rounded-lg shadow">
-            <div className="flex items-center justify-between">
-              <h3 className="font-semibold">Current Shepherd Alert</h3>
-              <span className="text-xs px-2 py-1 rounded border">
-                {shepherdAlert?.level.toUpperCase()}
-              </span>
-            </div>
-
-            <ul className="mt-3 text-sm list-disc list-inside space-y-1">
-              {shepherdAlert?.reasons.map((r, i) => (
-                <li key={i}>{r}</li>
-              ))}
-            </ul>
-
-            <div className="mt-4 text-sm">
-              <div className="font-semibold mb-1">Scripture Anchors</div>
-              <ul className="list-disc list-inside space-y-1">
-                {shepherdAlert?.scripture.map((s, i) => (
-                  <li key={i}>
-                    {s.ref} — {s.theme}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </div>
-
-          <div className="bg-white p-6 rounded-lg shadow mt-4">
-            <h3 className="font-semibold">Recommended Discipleship Pathway</h3>
-
-            <div className="mt-2 text-lg font-bold">
-              {recommendedPathway?.title}
-            </div>
-
-            <div className="text-sm text-gray-600">
-              {recommendedPathway?.description}
-            </div>
-
-            <div className="mt-4 text-sm">
-              <div className="font-semibold mb-1">Scripture Arc</div>
-              <div className="flex flex-wrap gap-2">
-                {recommendedPathway?.scriptureArc?.map((ref) => (
-                  <span key={ref} className="text-xs px-2 py-1 rounded border bg-gray-50">
-                    {ref}
-                  </span>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-white rounded p-4 text-sm mt-4">
-            <div className="font-semibold mb-2">Recommended Actions:</div>
-            <ul className="list-disc list-inside space-y-1">
-              {shepherdAlert?.recommendedActions?.steps?.map((s, i) => (
-                <li key={i}>{s}</li>
-              ))}
-            </ul>
-          </div>
-        </div>
-
-        {/* Metrics */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="bg-white p-5 rounded-lg shadow">
-            <div className="text-sm text-gray-500">Total Check-ins</div>
-            <div className="text-3xl font-bold text-blue-600">{checkIns.length}</div>
-          </div>
-
-          <div className="bg-white p-5 rounded-lg shadow">
-            <div className="text-sm text-gray-500">Burnout Risk</div>
-            <div
-              className={`text-3xl font-bold ${
-                intelligence?.burnout.risk === "high"
-                  ? "text-red-600"
-                  : intelligence?.burnout.risk === "medium"
-                  ? "text-orange-500"
-                  : "text-green-600"
-              }`}
-            >
-              {intelligence?.burnout.risk.toUpperCase()}
-            </div>
-          </div>
-
-          <div className="bg-white p-5 rounded-lg shadow">
-            <div className="text-sm text-gray-500">Trajectory</div>
-            <div className="text-3xl font-bold text-purple-600">
-              {intelligence?.trajectory.trend}
-            </div>
-          </div>
-        </div>
-
-        <div className="bg-white p-6 rounded-lg shadow">
-          <h3 className="font-semibold mb-3">Formation Intelligence</h3>
-
-          <div className="grid grid-cols-2 gap-4 text-sm">
-            <div>
-              7 Day Avg: <b>{intelligence?.trajectory.sevenDayAverage}</b>
-            </div>
-            <div>
-              14 Day Avg: <b>{intelligence?.trajectory.fourteenDayAverage}</b>
-            </div>
-            <div>
-              7 Day Slope: <b>{String(intelligence?.trajectory.sevenDaySlope)}</b>
-            </div>
-            <div>
-              Volatility: <b>{intelligence?.volatility.pattern}</b>
-            </div>
-          </div>
-        </div>
+      <div className="max-w-5xl mx-auto px-4 py-8">
+        <ShepherdDashboard shepherdInbox={shepherdInbox} checkIns={checkIns} />
       </div>
     </main>
-  )
+  );
 }
 
   // ========================================================================
