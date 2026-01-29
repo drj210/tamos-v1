@@ -1,0 +1,269 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Assessment {
+  id                 String               @id
+  userId             String
+  createdAt          DateTime             @default(now())
+  completedAt        DateTime?
+  notesPrivate       String?
+  stagePlacement     FormationStageKey    @default(CURIOSITY)
+  version            String
+  User               User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  AssessmentResponse AssessmentResponse[]
+  TroikaScore        TroikaScore?
+
+  @@index([userId, createdAt])
+}
+
+model AssessmentItem {
+  id                 String               @id
+  version            String
+  domain             TroikaDomain
+  trackTag           TrackTag?
+  prompt             String
+  reverseCoded       Boolean              @default(false)
+  weight             Float                @default(1.0)
+  AssessmentResponse AssessmentResponse[]
+
+  @@index([version, domain])
+}
+
+model AssessmentResponse {
+  id             String         @id
+  assessmentId   String
+  itemId         String
+  value          Int
+  createdAt      DateTime       @default(now())
+  Assessment     Assessment     @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  AssessmentItem AssessmentItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@index([assessmentId])
+}
+
+model Consent {
+  id          String      @id
+  userId      String
+  consentType ConsentType
+  granted     Boolean     @default(false)
+  grantedAt   DateTime?
+  revokedAt   DateTime?
+  scope       Json?
+  createdAt   DateTime    @default(now())
+  User        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, consentType])
+}
+
+model Profile {
+  id                  String   @id
+  userId              String   @unique
+  seasonOfLife        String?
+  familyStatus        String?
+  churchInvolvement   String?
+  marketplaceRole     String?
+  ministryRoles       Json?
+  availabilityCadence Json?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime
+  User                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Track {
+  id          String      @id
+  slug        String      @unique
+  name        String
+  description String?
+  isActive    Boolean     @default(true)
+  createdAt   DateTime    @default(now())
+  UserTrack   UserTrack[]
+}
+
+model TroikaScore {
+  id           String     @id
+  userId       String
+  assessmentId String     @unique
+  createdAt    DateTime   @default(now())
+  aFruit       Json?
+  aScore       Int
+  bFruit       Json?
+  bScore       Int
+  cFruit       Json?
+  cScore       Int
+  totalScore   Int
+  Assessment   Assessment @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  User         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+model User {
+  id             String         @id
+  clerkUserId    String         @unique
+  email          String         @unique
+  displayName    String?
+  roleType       RoleType       @default(INDIVIDUAL)
+  primaryContext PrimaryContext @default(MARKETPLACE)
+  primaryPathway PrimaryPathway @default(DISCIPLESHIP)
+  timezone       String?
+  status         UserStatus     @default(PROBATION_30)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime
+  Assessment     Assessment[]
+  Consent        Consent[]
+  Profile        Profile?
+  TroikaScore    TroikaScore[]
+  UserTrack      UserTrack[]
+}
+
+model UserTrack {
+  id        String   @id
+  userId    String
+  trackId   String
+  priority  Int      @default(1)
+  startedAt DateTime @default(now())
+  status    String   @default("ACTIVE")
+  Track     Track    @relation(fields: [trackId], references: [id], onDelete: Cascade)
+  User      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, trackId])
+}
+
+enum ConsentType {
+  DATA_PROCESSING
+  ACCOUNTABILITY_SHARING
+  PRAYER_TESTIMONY_SHARE
+  DRIFT_ALERTS
+  COHORT_PARTICIPATION
+}
+
+enum FormationStageKey {
+  DEATH
+  CURIOSITY
+  CONVICTION
+  REPENTANCE
+  BELIEF
+  OBEDIENCE
+  ABIDING
+  FRUITFULNESS
+  LEADERSHIP
+  MULTIPLICATION
+}
+
+enum PrimaryContext {
+  MARKETPLACE
+  MINISTRY
+  DUAL
+}
+
+enum PrimaryPathway {
+  DISCIPLESHIP
+  MARKETPLACE_DEVELOPMENT
+}
+
+enum RoleType {
+  INDIVIDUAL
+  LEADER
+  STAFF
+  MANAGER
+  PASTOR
+}
+
+enum TrackTag {
+  DISCIPLESHIP
+  LEADERSHIP
+  FAMILY
+  PARENTING
+  MENTAL_HEALTH
+  PHYSICAL_HEALTH
+  MINISTRY_GROWTH
+}
+
+enum TroikaDomain {
+  A
+  B
+  C
+}
+
+enum UserStatus {
+  ACTIVE
+  PROBATION_30
+  SUSPENDED
+}
+// ============================================================================
+// KOS MODELS (NEW TABLES) — SAFE ADD ONLY
+// ============================================================================
+
+model KosCheckIn {
+  id                String   @id @default(cuid())
+  userId            String
+  createdAt         DateTime @default(now())
+  identityStability Int
+  distress          String
+  isolation         String
+  note              String?
+
+  condition         String
+  burnoutRisk       String
+  volatility        String?
+  trajectory        String?
+
+  @@index([userId, createdAt])
+  @@map("KosCheckIn")
+}
+
+model KosHabit {
+  id        String   @id @default(cuid())
+  userId    String
+  createdAt DateTime @default(now())
+  dateKey   String
+
+  key       String
+  label     String
+  completed Boolean @default(false)
+
+  @@index([userId, dateKey])
+  @@map("KosHabit")
+}
+
+model KosAssignment {
+  id        String   @id @default(cuid())
+  userId    String
+  createdAt DateTime @default(now())
+  dateKey   String
+
+  title     String
+  prompt    String
+  stage     String
+  completed Boolean @default(false)
+
+  @@index([userId, dateKey])
+  @@map("KosAssignment")
+}
+
+model KosShepherdInboxItem {
+  id          String   @id @default(cuid())
+  leaderId    String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  subjectId   String
+  subjectName String
+
+  level       String
+  status      String   @default("new")
+  reasons     Json
+  scripture   Json
+  actions     Json
+  followUpAt  DateTime?
+
+  @@index([leaderId, updatedAt])
+  @@index([leaderId, status])
+  @@map("KosShepherdInboxItem")
+}
