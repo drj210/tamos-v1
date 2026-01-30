@@ -25,7 +25,7 @@ import type {
   View,
   NextBestStep,
   DemoProfilePreset,
-  ShepherdAlert,
+  ShepherdSignal,
   ShepherdInboxItem,
 } from "@/lib/types/types";
 
@@ -466,9 +466,12 @@ useEffect(() => {
   const latest = checkIns[0];
 
   const alert: ShepherdAlert | null = buildShepherdSignal({
-    profile,
-    latestCheckIn: latest,
-    intelligence,
+    burnout: "low",
+    trend: "stable",
+    volatility: "stable",
+    condition: latest.condition,
+    subjectId: profile.id,
+    subjectName: profile.displayName,
   });
 
   if (!alert) return;
