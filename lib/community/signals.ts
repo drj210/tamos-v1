@@ -1,71 +1,42 @@
-// lib/community/signals.ts
+// /lib/community/signals.ts
 
-export type CommunityLevel = "green" | "yellow" | "amber" | "red";
+import type { CheckIn, CommunitySignals } from "@/lib/types/types";
 
-export type CommunitySignals = {
-  level: CommunityLevel;
-  count: number;
-  summary: string;
-  breakdown: {
-    red: number;
-    amber: number;
-    yellow: number;
-    green: number;
-    active: number;
-  };
-};
+export function computeCommunitySignals(checkInsByUser: Record<string, CheckIn[]>): CommunitySignals {
+  const users = Object.keys(checkInsByUser);
+  const memberCount = users.length;
 
-type InboxItem = {
-  status?: string;
-  alert?: { level?: string };
-  level?: string; // fallback (if stored flat)
-};
-
-function normalizeLevel(i: InboxItem): CommunityLevel {
-  const raw = (i.alert?.level ?? i.level ?? "green").toLowerCase();
-  if (raw === "red") return "red";
-  if (raw === "amber") return "amber";
-  if (raw === "yellow") return "yellow";
-  return "green";
-}
-
-function isActive(i: InboxItem) {
-  const s = (i.status ?? "new").toLowerCase();
-  return s !== "resolved" && s !== "dismissed";
-}
-
-export function calculateCommunitySignals(inbox: InboxItem[]): CommunitySignals {
-  const active = inbox.filter(isActive);
-
-  const breakdown = {
-    red: 0,
-    amber: 0,
-    yellow: 0,
-    green: 0,
-    active: active.length,
-  };
-
-  for (const item of active) {
-    const lvl = normalizeLevel(item);
-    breakdown[lvl] += 1;
+  if (!memberCount) {
+    return { memberCount: 0, avgStability7: 0, crisisRate7: 0, distressedRate7: 0, isolationRate7: 0 };
   }
 
-  // Highest-severity wins
-  let level: CommunityLevel = "green";
-  if (breakdown.red > 0) level = "red";
-  else if (breakdown.amber > 0) level = "amber";
-  else if (breakdown.yellow > 0) level = "yellow";
+  let stabilitySum = 0;
+  let stabilityN = 0;
+  let crisis = 0;
+  let distressed = 0;
+  let isolationYes = 0;
+  let totalCheckins = 0;
 
-  const count = active.length;
+  for (const uid of users) {
+    const last7 = (checkInsByUser[uid] || []).slice(0, 7);
+    totalCheckins += last7.length;
 
-  const summary =
-    level === "red"
-      ? "High-risk signals present. Shepherd attention required."
-      : level === "amber"
-      ? "Elevated strain in the community. Shepherd follow-up recommended."
-      : level === "yellow"
-      ? "Mild drift detected. Reinforce rhythms and connection."
-      : "Community appears stable. Maintain formation cadence.";
+    for (const c of last7) {
+      stabilitySum += c.identityStability;
+      stabilityN += 1;
+      if (c.condition === "crisis") crisis += 1;
+      if (c.condition === "distressed") distressed += 1;
+      if (c.isolation === "yes") isolationYes += 1;
+    }
+  }
 
-  return { level, count, summary, breakdown };
+  const pct = (x: number) => (totalCheckins ? Math.round((x / totalCheckins) * 100) : 0);
+
+  return {
+    memberCount,
+    avgStability7: stabilityN ? Math.round((stabilitySum / stabilityN) * 10) / 10 : 0,
+    crisisRate7: pct(crisis),
+    distressedRate7: pct(distressed),
+    isolationRate7: pct(isolationYes),
+  };
 }

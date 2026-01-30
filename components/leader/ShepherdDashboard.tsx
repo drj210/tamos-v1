@@ -6,7 +6,7 @@ import React, { useMemo } from "react";
 import CommunityIntelPanel from "@/components/leader/CommunityIntelPanel";
 import AdaptiveTeachingPanel from "@/components/leader/AdaptiveTeachingPanel";
 
-import { calculateCommunitySignals } from "@/lib/community/signals";
+import { computeCommunitySignals } from "@/lib/community/signals";
 import { buildCollectiveIntel } from "@/lib/community/collective";
 import { recommendTeaching } from "@/lib/community/teaching";
 

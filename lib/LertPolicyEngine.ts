@@ -205,7 +205,7 @@ function computeHabitConsistencyPercent(habits: Habit[], windowDays: number): nu
   start.setDate(start.getDate() - (windowDays - 1));
   const startKey = start.toISOString().split("T")[0];
 
-  let totalPossible = habits.length * windowDays;
+  const totalPossible = habits.length * windowDays;
   let totalDone = 0;
 
   // naive: count unique completion dates within window across habits
