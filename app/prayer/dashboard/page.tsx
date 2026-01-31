@@ -10,7 +10,7 @@ export default function PrayerDashboard() {
 
   return (
     <div className="grid gap-4 p-6">
-      {data.prayers.map((p: { id: string; category: string; description: string }) => (
+      {data.prayers.map((p: { id: string; category: string; description: string; urgency: string }) => (
         <div key={p.id} className="bg-white p-4 rounded-xl shadow">
           <h4 className="font-semibold">{p.category}</h4>
           <p className="text-sm mt-1">{p.description}</p>
