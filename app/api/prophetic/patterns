@@ -1,0 +1,8 @@
+const patterns = await prisma.propheticPattern.findMany({
+  orderBy: { createdAt: "desc" },
+  take: 20
+});
+🔥 Healing Cluster – South Texas
+🙏 Prayer Surge – West Coast
+🛐 Repentance Wave – Central Valley
+👑 Leadership Emergence – Border Region

@@ -7,92 +7,412 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-model CheckIn {
-  id               String   @id @default(cuid())
-  userId           String
-  createdAt        DateTime @default(now())
-  identityStability Int
-  distress         String
-  isolation        String
-  note             String?
+/**
+ * =======================
+ * ENUMS
+ * =======================
+ */
 
-  condition        String
-  burnoutRisk      String
-  volatility       String?
-  trajectory       String?
+enum FormationCondition {
+  CRISIS
+  DISTRESSED
+  DRIFTING
+  STABLE
+}
+
+enum DistressLevel {
+  NONE
+  MILD
+  MODERATE
+  SEVERE
+}
+
+enum IsolationLevel {
+  NO
+  MAYBE
+  YES
+}
+
+enum BurnoutRisk {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum VolatilityPattern {
+  STABLE
+  FLUCTUATING
+  ERRATIC
+}
+
+enum IdentityTrend {
+  IMPROVING
+  STABLE
+  DECLINING
+  INSUFFICIENT_DATA
+}
+
+enum AlertLevel {
+  GREEN
+  YELLOW
+  AMBER
+  RED
+}
+
+enum AlertStatus {
+  NEW
+  ACKNOWLEDGED
+  IN_PROGRESS
+  RESOLVED
+  DISMISSED
+}
+
+enum UserStatus {
+  PROBATION_30
+  ACTIVE
+  SUSPENDED
+}
+
+enum PrimaryContext {
+  PERSONAL
+  MINISTRY
+  MARKETPLACE
+}
+
+enum PrimaryPathway {
+  DISCIPLESHIP
+  LEADERSHIP
+  MARKETPLACE
+}
+
+enum RoleType {
+  INDIVIDUAL
+  COACH
+  LEADER
+  PASTOR
+  STAFF
+  MARKETPLACE
+}
+
+/**
+ * =======================
+ * MODELS
+ * =======================
+ */
+
+model Profile {
+  id             String         @id @default(cuid())
+  clerkUserId    String         @unique
+  email          String         @unique
+  displayName    String?
+  status         UserStatus
+  primaryContext PrimaryContext
+  primaryPathway PrimaryPathway
+  roleType       RoleType
+
+  checkIns    CheckIn[]
+  assignments Assignment[]
+  tracks      Track[]
+  assessments AssessmentItem[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([email])
+}
+
+model CheckIn {
+  id     String  @id @default(cuid())
+  userId String
+  user   Profile @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  identityStability Int
+  distress          DistressLevel
+  isolation         IsolationLevel
+  condition         FormationCondition
+  burnoutRisk       BurnoutRisk
+  volatility        VolatilityPattern?
+  trajectory        IdentityTrend?
+  note              String?
+
+  createdAt DateTime @default(now())
 
   @@index([userId, createdAt])
 }
 
-model Habit {
-  id        String   @id @default(cuid())
-  userId    String
-  createdAt DateTime @default(now())
-  dateKey   String
-
-  key       String
-  label     String
-  completed Boolean @default(false)
-
-  @@index([userId, dateKey])
-}
-
 model Assignment {
-  id        String   @id @default(cuid())
-  userId    String
-  createdAt DateTime @default(now())
-  dateKey   String
+  id     String  @id @default(cuid())
+  userId String
+  user   Profile @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  dateKey   String
   title     String
   prompt    String
   stage     String
   completed Boolean @default(false)
 
+  createdAt DateTime @default(now())
+
   @@index([userId, dateKey])
 }
 
 model ShepherdInboxItem {
-  id          String   @id @default(cuid())
+  id          String @id @default(cuid())
   leaderId    String
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-
   subjectId   String
   subjectName String
 
-  level       String
-  status      String   @default("new")
-  reasons     Json
-  scripture   Json
-  actions     Json
-  followUpAt  DateTime?
+  level  AlertLevel
+  status AlertStatus @default(NEW)
 
-  @@index([leaderId, updatedAt])
+  reasons   Json
+  scripture Json
+  actions   Json
+
+  followUpAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
   @@index([leaderId, status])
+  @@index([leaderId, followUpAt])
 }
-// ============================================================================
-// LEGACY MODELS — KEEP TO PREVENT DATA LOSS
-// ============================================================================
+
+model FormationScore {
+  id         String   @id @default(cuid())
+  userId     String
+  score      Int
+  band       String
+  identity   Int
+  distress   Int
+  isolation  Int
+  burnout    Int
+  volatility Int
+  createdAt  DateTime @default(now())
+}
+
+model TrajectorySnapshot {
+  id         String        @id @default(cuid())
+  userId     String
+  trajectory IdentityTrend
+  slope      Int
+  confidence Int
+  createdAt  DateTime      @default(now())
+}
+
+model PrayerRequest {
+  id                String             @id @default(cuid())
+  userId            String?
+  category          String
+  urgency           AlertLevel
+  description       String
+  assignedTeam      String
+  status            String
+  createdAt         DateTime           @default(now())
+  prayerAssignments PrayerAssignment[]
+}
+
+model PropheticInsight {
+  id         String  @id @default(cuid())
+  subjectId  String?
+  leaderId   String
+  category   String
+  insight    String
+  scripture  Json?
+  visibility String  @default("PRIVATE")
+
+  createdAt DateTime @default(now())
+
+  @@index([subjectId, createdAt])
+}
+
+model PropheticPattern {
+  id        String   @id @default(cuid())
+  region    String?
+  category  String
+  signals   Json
+  intensity Int
+  insight   String?
+  createdAt DateTime @default(now())
+}
+
+model LeadershipLineage {
+  id         String  @id @default(cuid())
+  leaderId   String
+  parentId   String?
+  generation Int
+
+  createdAt DateTime @default(now())
+
+  @@index([leaderId])
+  @@index([parentId])
+}
+
+model KingdomMetric {
+  id     String @id @default(cuid())
+  period String
+  metric String
+  value  Int
+
+  createdAt DateTime @default(now())
+
+  @@index([period, metric])
+}
+
+model RevivalWave {
+  id        String   @id @default(cuid())
+  region    String
+  intensity Int
+  markers   Json
+  startedAt DateTime @default(now())
+}
+
+model CitySpiritualMap {
+  id              String   @id @default(cuid())
+  city            String
+  state           String
+  nation          String
+  prayerIndex     Int
+  formationIndex  Int
+  healingIndex    Int
+  unityIndex      Int
+  leadershipIndex Int
+  updatedAt       DateTime @updatedAt
+}
+
+model HealingTestimony {
+  id        String  @id @default(cuid())
+  userId    String?
+  category  String
+  summary   String
+  fullStory String
+  media     Json?
+  verified  Boolean @default(false)
+
+  createdAt DateTime @default(now())
+
+  @@index([category, createdAt])
+}
+
+model PrayerOutcome {
+  id        String   @id @default(cuid())
+  prayerId  String
+  result    String
+  testimony String?
+  verified  Boolean
+  createdAt DateTime @default(now())
+}
+
+model PrayerAssignment {
+  id       String        @id @default(cuid())
+  prayerId String
+  prayer   PrayerRequest @relation(fields: [prayerId], references: [id], onDelete: Cascade)
+
+  intercessorId String
+  assignedAt    DateTime  @default(now())
+  completedAt   DateTime?
+
+  @@index([intercessorId])
+}
 
 model Track {
-  id        String   @id @default(cuid())
-  userId    String
+  id       String  @id @default(cuid())
+  slug     String  @unique
+  name     String
+  isActive Boolean @default(true)
+
+  userId String?
+  user   Profile? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  assessments AssessmentItem[]
+
+  meta Json?
+
   createdAt DateTime @default(now())
-  title     String?
-  meta      Json?
+  updatedAt DateTime @updatedAt
 
   @@index([userId, createdAt])
+}
+
+model ApostolicImpactMetric {
+  id        String   @id @default(cuid())
+  leaderId  String
+  region    String
+  metric    String
+  value     Int
+  createdAt DateTime @default(now())
+}
+
+model GlobalDiscipleshipHeatmap {
+  id         String   @id @default(cuid())
+  region     String
+  disciples  Int
+  leaders    Int
+  growthRate Float
+  updatedAt  DateTime @updatedAt
+}
+
+model AttendanceRecord {
+  id          String   @id @default(cuid())
+  userId      String
+  churchId    String
+  serviceDate DateTime
+  context     String
+}
+
+model GroupParticipation {
+  id         String   @id @default(cuid())
+  userId     String
+  groupId    String
+  attendedAt DateTime
+}
+
+model GenerosityRecord {
+  id        String   @id @default(cuid())
+  userId    String
+  frequency String
+  method    String
+  createdAt DateTime @default(now())
+}
+
+model BookReading {
+  id        String  @id @default(cuid())
+  userId    String
+  bookId    String
+  pagesRead Int
+  completed Boolean
+}
+
+model ExerciseLog {
+  id       String   @id @default(cuid())
+  userId   String
+  activity String
+  duration Int
+  date     DateTime
+}
+
+model WorkbookProgress {
+  id         String  @id @default(cuid())
+  userId     String
+  lessonId   String
+  completed  Boolean
+  reflection Json?
 }
 
 model AssessmentItem {
-  id        String   @id @default(cuid())
-  userId    String
+  id     String  @id @default(cuid())
+  userId String
+  user   Profile @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  trackId String?
+  track   Track?  @relation(fields: [trackId], references: [id], onDelete: SetNull)
+
+  key   String
+  label String
+  value String?
+  meta  Json?
+
   createdAt DateTime @default(now())
-  trackId   String?
-  key       String
-  label     String
-  value     String?
-  meta      Json?
 
   @@index([userId, createdAt])
+  @@index([trackId])
 }

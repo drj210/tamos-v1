@@ -8,11 +8,11 @@ export async function GET(req: Request) {
     const { searchParams } = new URL(req.url);
     const leaderId = searchParams.get("leaderId") || "demo";
 
-    const rows = await prisma.kosShepherdInboxItem.findMany({
-      where: { leaderId },
-      orderBy: { updatedAt: "desc" },
-      take: 200,
-    });
+    const rows = await prisma.shepherdInboxItem.findMany({
+  where: { leaderId },
+  orderBy: { updatedAt: "desc" },
+  take: 200,
+});
 
     return NextResponse.json(rows);
   } catch (e: any) {

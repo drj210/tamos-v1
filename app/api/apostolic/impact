@@ -1,0 +1,4 @@
+const impact = await prisma.apostolicImpactMetric.groupBy({
+  by: ["metric"],
+  _sum: { value: true }
+});

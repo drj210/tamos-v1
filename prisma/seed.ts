@@ -1,86 +1,250 @@
-import { PrismaClient } from "@prisma/client";
+import {
+  PrismaClient,
+  UserStatus,
+  PrimaryContext,
+  PrimaryPathway,
+  RoleType,
+  DistressLevel,
+  IsolationLevel,
+  FormationCondition,
+  BurnoutRisk,
+  AlertLevel,
+  AlertStatus
+} from "@prisma/client";
 
 const prisma = new PrismaClient();
 
+function daysAgo(n: number) {
+  const d = new Date();
+  d.setDate(d.getDate() - n);
+  return d;
+}
+function daysFromNow(n: number) {
+  const d = new Date();
+  d.setDate(d.getDate() + n);
+  return d;
+}
+
 async function main() {
-  // Tracks
-  const tracks = [
-    { slug: "discipleship", name: "Spiritual Formation / Discipleship" },
-    { slug: "leadership", name: "Leadership" },
-    { slug: "family", name: "Family" },
-    { slug: "parenting", name: "Parenting" },
-    { slug: "mental-health", name: "Mental Health" },
-    { slug: "physical-health", name: "Physical Health" },
-    { slug: "ministry-growth", name: "Ministry Growth" },
-  ];
+  const leaderId = "demo-leader-id";
+  const shepherdId = "demo-shepherd-id";
+  const subject1Id = "demo-subject-1";
+  const subject2Id = "demo-subject-2";
 
-  for (const t of tracks) {
-    await prisma.track.upsert({
-      where: { slug: t.slug },
-      update: { name: t.name, isActive: true },
-      create: { slug: t.slug, name: t.name, isActive: true },
-    });
-  }
+  // Cleanup so reruns don't stack
+  await prisma.shepherdInboxItem.deleteMany({
+    where: { leaderId: { in: [leaderId, shepherdId] } }
+  });
 
-  // Minimal short24 items (8 per domain)
-  const version = "short24";
+  await prisma.assignment.deleteMany({
+    where: { userId: { in: [leaderId, subject1Id, subject2Id] } }
+  });
 
-  const items = [
-    // A — Attitude
-    { domain: "A", prompt: "I approach God with humility and openness." },
-    { domain: "A", prompt: "I trust God even when I feel uncertainty." },
-    { domain: "A", prompt: "I surrender my plans to God’s leadership." },
-    { domain: "A", prompt: "I receive correction without defensiveness." },
-    { domain: "A", prompt: "I choose gratitude over complaint." },
-    { domain: "A", prompt: "I pursue peace rather than winning arguments." },
-    { domain: "A", prompt: "I show patience under pressure." },
-    { domain: "A", prompt: "I respond with kindness when I feel wronged." },
+  await prisma.checkIn.deleteMany({
+    where: { userId: { in: [leaderId, subject1Id, subject2Id] } }
+  });
 
-    // B — Behavior
-    { domain: "B", prompt: "I keep a consistent prayer rhythm." },
-    { domain: "B", prompt: "I engage Scripture regularly (reading/study)." },
-    { domain: "B", prompt: "I practice confession and repentance quickly." },
-    { domain: "B", prompt: "I follow through on commitments." },
-    { domain: "B", prompt: "I maintain healthy boundaries (time/attention)." },
-    { domain: "B", prompt: "I serve others consistently (not occasionally)." },
-    { domain: "B", prompt: "I practice Sabbath/rest intentionally." },
-    { domain: "B", prompt: "I seek wise counsel when making decisions." },
+  await prisma.formationScore.deleteMany({
+    where: { userId: { in: [leaderId, subject1Id, subject2Id] } }
+  });
 
-    // C — Character (Gentleness, Faithfulness, Self-Control centered here)
-    { domain: "C", prompt: "I demonstrate gentleness in conflict and correction." },
-    { domain: "C", prompt: "I am faithful and reliable over time." },
-    { domain: "C", prompt: "I practice self-control with words, appetites, and impulses." },
-    { domain: "C", prompt: "I tell the truth even when it costs me." },
-    { domain: "C", prompt: "I treat people with dignity and respect." },
-    { domain: "C", prompt: "I resist hidden compromise and secret sin patterns." },
-    { domain: "C", prompt: "I take responsibility rather than shifting blame." },
-    { domain: "C", prompt: "Others can trust me with what matters." },
-  ] as const;
+  await prisma.profile.deleteMany({
+    where: { id: { in: [leaderId, shepherdId, subject1Id, subject2Id] } }
+  });
 
-  for (const it of items) {
-    // If duplicates happen, ignore them (safe for reruns)
-    await prisma.assessmentItem
-      .create({
-        data: {
-          version,
-          domain: it.domain as any,
-          prompt: it.prompt,
-          weight: 1.0,
-          reverseCoded: false,
-        },
-      })
-      .catch(() => {});
-  }
+  // Profiles
+  await prisma.profile.createMany({
+    data: [
+      {
+        id: leaderId,
+        clerkUserId: "demo-clerk-user-id",
+        email: "demo.leader@tamos.local",
+        displayName: "Demo Leader",
+        status: UserStatus.ACTIVE,
+        primaryContext: PrimaryContext.MINISTRY,
+        primaryPathway: PrimaryPathway.LEADERSHIP,
+        roleType: RoleType.LEADER
+      },
+      {
+        id: shepherdId,
+        clerkUserId: "demo-clerk-shepherd-id",
+        email: "demo.shepherd@tamos.local",
+        displayName: "Demo Shepherd",
+        status: UserStatus.ACTIVE,
+        primaryContext: PrimaryContext.MINISTRY,
+        primaryPathway: PrimaryPathway.LEADERSHIP,
+        roleType: RoleType.PASTOR
+      },
+      {
+        id: subject1Id,
+        clerkUserId: "demo-clerk-subject-1",
+        email: "subject.one@tamos.local",
+        displayName: "Jaden (Demo Subject One)",
+        status: UserStatus.ACTIVE,
+        primaryContext: PrimaryContext.PERSONAL,
+        primaryPathway: PrimaryPathway.DISCIPLESHIP,
+        roleType: RoleType.INDIVIDUAL
+      },
+      {
+        id: subject2Id,
+        clerkUserId: "demo-clerk-subject-2",
+        email: "subject.two@tamos.local",
+        displayName: "Mila (Demo Subject Two)",
+        status: UserStatus.ACTIVE,
+        primaryContext: PrimaryContext.PERSONAL,
+        primaryPathway: PrimaryPathway.DISCIPLESHIP,
+        roleType: RoleType.INDIVIDUAL
+      }
+    ]
+  });
 
-  console.log("✅ Seed complete: tracks + short24 assessment items");
+  // Leader metrics
+  await prisma.formationScore.create({
+    data: {
+      userId: leaderId,
+      score: 62,
+      band: "STABLE",
+      identity: 70,
+      distress: 35,
+      isolation: 20,
+      burnout: 30,
+      volatility: 25
+    }
+  });
+
+  await prisma.checkIn.createMany({
+    data: [
+      {
+        userId: leaderId,
+        identityStability: 7,
+        distress: DistressLevel.MILD,
+        isolation: IsolationLevel.NO,
+        condition: FormationCondition.STABLE,
+        burnoutRisk: BurnoutRisk.LOW,
+        note: "Steady day. Stayed grounded.",
+        createdAt: daysAgo(0)
+      },
+      {
+        userId: leaderId,
+        identityStability: 6,
+        distress: DistressLevel.MILD,
+        isolation: IsolationLevel.MAYBE,
+        condition: FormationCondition.STABLE,
+        burnoutRisk: BurnoutRisk.LOW,
+        note: "A little stretched, but okay.",
+        createdAt: daysAgo(1)
+      },
+      {
+        userId: leaderId,
+        identityStability: 6,
+        distress: DistressLevel.MODERATE,
+        isolation: IsolationLevel.MAYBE,
+        condition: FormationCondition.DRIFTING,
+        burnoutRisk: BurnoutRisk.MEDIUM,
+        note: "Felt pressure. Need rhythm reset.",
+        createdAt: daysAgo(2)
+      },
+      {
+        userId: leaderId,
+        identityStability: 7,
+        distress: DistressLevel.NONE,
+        isolation: IsolationLevel.NO,
+        condition: FormationCondition.STABLE,
+        burnoutRisk: BurnoutRisk.LOW,
+        note: "Good check-in earlier this week.",
+        createdAt: daysAgo(6)
+      }
+    ]
+  });
+
+  // Subjects scores
+  await prisma.formationScore.createMany({
+    data: [
+      {
+        userId: subject1Id,
+        score: 48,
+        band: "DRIFTING",
+        identity: 55,
+        distress: 45,
+        isolation: 40,
+        burnout: 35,
+        volatility: 55
+      },
+      {
+        userId: subject2Id,
+        score: 28,
+        band: "DISTRESSED",
+        identity: 35,
+        distress: 70,
+        isolation: 65,
+        burnout: 60,
+        volatility: 70
+      }
+    ]
+  });
+
+  // Subjects check-ins
+  await prisma.checkIn.createMany({
+    data: [
+      {
+        userId: subject1Id,
+        identityStability: 5,
+        distress: DistressLevel.MODERATE,
+        isolation: IsolationLevel.MAYBE,
+        condition: FormationCondition.DRIFTING,
+        burnoutRisk: BurnoutRisk.MEDIUM,
+        note: "Feeling distracted. Missing routine.",
+        createdAt: daysAgo(1)
+      },
+      {
+        userId: subject2Id,
+        identityStability: 3,
+        distress: DistressLevel.SEVERE,
+        isolation: IsolationLevel.YES,
+        condition: FormationCondition.DISTRESSED,
+        burnoutRisk: BurnoutRisk.HIGH,
+        note: "Overwhelmed. Needs support.",
+        createdAt: daysAgo(0)
+      }
+    ]
+  });
+
+  // Shepherd inbox
+  await prisma.shepherdInboxItem.createMany({
+    data: [
+      {
+        leaderId: shepherdId,
+        subjectId: subject1Id,
+        subjectName: "Jaden (Demo Subject One)",
+        level: AlertLevel.AMBER,
+        status: AlertStatus.NEW,
+        reasons: { signals: ["Declining consistency", "Moderate isolation"] },
+        scripture: { anchors: ["John 15:5", "Psalm 23:1"] },
+        actions: { nextSteps: ["Send encouragement", "Set a short follow-up", "Assign one small habit"] },
+        followUpAt: daysFromNow(3)
+      },
+      {
+        leaderId: shepherdId,
+        subjectId: subject2Id,
+        subjectName: "Mila (Demo Subject Two)",
+        level: AlertLevel.RED,
+        status: AlertStatus.NEW,
+        reasons: { signals: ["Severe distress", "High isolation", "High burnout risk"] },
+        scripture: { anchors: ["Matthew 11:28", "Psalm 34:18"] },
+        actions: { nextSteps: ["Immediate contact", "Pray with them", "Escalate to care team if needed"] },
+        followUpAt: daysFromNow(1)
+      }
+    ]
+  });
+
+  console.log("✅ Seed complete:", { leaderId, shepherdId, subject1Id, subject2Id });
 }
 
 main()
-  .then(async () => {
-    await prisma.$disconnect();
-  })
-  .catch(async (e) => {
+  .catch((e) => {
     console.error("❌ Seed failed:", e);
-    await prisma.$disconnect();
     process.exit(1);
+  })
+  .finally(async () => {
+    await prisma.$disconnect();
   });

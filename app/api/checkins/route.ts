@@ -8,7 +8,7 @@ export async function GET(req: Request) {
     const { searchParams } = new URL(req.url);
     const userId = searchParams.get("userId") || "demo";
 
-    const rows = await prisma.kosCheckIn.findMany({
+    const rows = await prisma.checkIn.findMany({
       where: { userId },
       orderBy: { createdAt: "desc" },
       take: 200,
