@@ -1,9 +1,9 @@
-import { ShepherdAlert } from "./alerts";
+import type { ShepherdAlert, AlertLevel } from "@/lib/types/types";
 
 export type ShepherdSignal = {
   id: string;
   createdAt: string;
-  level: "green" | "yellow" | "amber" | "red";
+  level: AlertLevel;
   reasons: string[];
   subjectId: string;
   subjectName: string;

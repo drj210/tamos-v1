@@ -1,0 +1,54 @@
+import { cookies, headers } from "next/headers";
+import { prisma } from "@/lib/prisma";
+
+export type AuthContext = {
+  userId: string | null;
+  roleType: string | null;
+  profileId: string | null;
+};
+
+export async function getAuthContext(): Promise<AuthContext> {
+  const c = await cookies();
+  const h = await headers();
+
+  // Demo cookies set by middleware
+  const cookieUserId = c.get("tamos_user_id")?.value ?? null;
+  const cookieRole = c.get("tamos_role")?.value ?? null;
+
+  // Optional: allow an override header if you ever need it (internal tools)
+  const headerUserId = h.get("x-tamos-user-id");
+  const headerRole = h.get("x-tamos-role");
+
+  const userId = headerUserId ?? cookieUserId;
+  const roleType = headerRole ?? cookieRole;
+
+  if (!userId) {
+    return { userId: null, roleType: null, profileId: null };
+  }
+
+  // Try Profile by id
+  const profile = await prisma.profile.findUnique({
+    where: { id: userId },
+    select: { id: true, roleType: true }
+  });
+
+  if (profile) {
+    return {
+      userId,
+      roleType: String(profile.roleType),
+      profileId: profile.id
+    };
+  }
+
+  // If userId isn't a Profile.id, treat it as a clerkUserId
+  const profileByClerk = await prisma.profile.findUnique({
+    where: { clerkUserId: userId },
+    select: { id: true, roleType: true }
+  });
+
+  return {
+    userId,
+    roleType: profileByClerk ? String(profileByClerk.roleType) : roleType,
+    profileId: profileByClerk?.id ?? null
+  };
+}

@@ -10,7 +10,7 @@ Concise, repo-specific guidance to help an AI coding agent be immediately produc
 ## Major Components & Data Flow
 - `app/` — UI + server components and API route handlers under `app/api/*`.
 - `lib/db/prisma.ts` — Prisma client singleton (always import `prisma` from here).
-- `lib/onboarding/ensureUser.ts` — Example pattern for user creation: uses `prisma.user.upsert` with `clerkUserId`.
+lib/onboarding/ensureUser.ts — Example pattern for identity persistence: uses prisma.profile.upsert with clerkUserId.
 - `prisma/schema.prisma` — canonical data model (User, Assessment, TroikaScore, Track, etc.). Use enums here when adding domain concepts.
 - `prisma/seed.ts` — idempotent seed example (tracks + assessment items). Run with `npm run prisma:seed` (script uses `tsx prisma/seed.ts`).
 

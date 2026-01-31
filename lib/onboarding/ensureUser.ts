@@ -1,11 +1,18 @@
 import { prisma } from "@/lib/db/prisma";
 
-export async function ensureUser(params: { clerkUserId: string; email: string; displayName?: string | null }) {
+export async function ensureUser(params: {
+  clerkUserId: string;
+  email: string;
+  displayName?: string | null;
+}) {
   const { clerkUserId, email, displayName } = params;
 
-  return prisma.user.upsert({
+  return prisma.profile.upsert({
     where: { clerkUserId },
-    update: { email, displayName: displayName ?? undefined },
+    update: {
+      email,
+      displayName: displayName ?? undefined,
+    },
     create: {
       clerkUserId,
       email,

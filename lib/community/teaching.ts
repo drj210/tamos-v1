@@ -1,6 +1,6 @@
 // lib/community/teaching.ts
 
-import type { CommunityLevel } from "@/lib/community/signals";
+import type { CommunityLevel } from "@/lib/types/types";
 import type { Trend } from "@/lib/community/collective";
 
 export type TeachingRecommendation = {
@@ -18,7 +18,7 @@ export function recommendTeaching(params: {
 }): TeachingRecommendation {
   const { communityLevel, stabilityTrend, connectionTrend } = params;
 
-  // RED / AMBER: stabilization + shepherd care
+  // RED / AMBER → stabilization + shepherd care
   if (communityLevel === "red" || communityLevel === "amber") {
     return {
       title: "Stabilization + Shepherd Care Week",
@@ -31,39 +31,15 @@ export function recommendTeaching(params: {
         { ref: "Matthew 11:28", theme: "Come to Me and rest" },
       ],
       actions: [
-        "Run a short stabilizing teaching (ten minutes) before any assignments.",
-        "Have leaders contact top red/amber alerts within twenty-four hours.",
-        "Encourage one trusted connection today (call or in-person).",
-        "Reduce load: fewer tasks, more rest + prayer + Scripture.",
+        "Run a short stabilizing teaching before any assignments.",
+        "Have leaders contact red or amber alerts within twenty-four hours.",
+        "Encourage one trusted connection today.",
+        "Reduce load: fewer tasks, more rest, prayer, and Scripture.",
       ],
     };
   }
 
-  // YELLOW: drift correction
-  if (communityLevel === "yellow") {
-    const focus: TeachingRecommendation["focus"] =
-      connectionTrend === "declining" ? "connection" : "renewal";
-
-    return {
-      title: "Re-Alignment Week",
-      description:
-        "Correct drift: rebuild rhythms, restore connection, and re-anchor identity in Christ.",
-      focus,
-      scriptures: [
-        { ref: "Romans 12:2", theme: "Renewing the mind" },
-        { ref: "John 15:5", theme: "Abide and bear fruit" },
-        { ref: "Galatians 6:2", theme: "Bear one another’s burdens" },
-      ],
-      actions: [
-        "Teach: identity before output (short, practical).",
-        "Recommit to two daily rhythms (Scripture + prayer).",
-        "Pair people: one check-in buddy for seven days.",
-        "Leaders follow up on any new alerts within forty-eight hours.",
-      ],
-    };
-  }
-
-  // GREEN: strengthening + perseverance
+  // GREEN → strengthening + perseverance
   const focus: TeachingRecommendation["focus"] =
     stabilityTrend === "improving" ? "perseverance" : "stability";
 
@@ -78,10 +54,10 @@ export function recommendTeaching(params: {
       { ref: "Colossians 2:6-7", theme: "Rooted and built up" },
     ],
     actions: [
-      "Teach one formation principle (identity, habits, community).",
-      "Celebrate wins publicly (without comparison).",
+      "Teach one formation principle.",
+      "Celebrate wins publicly without comparison.",
       "Encourage one act of service this week.",
-      "Leaders review dashboard once per week for early drift signals.",
+      "Leaders review dashboard weekly for drift signals.",
     ],
   };
 }

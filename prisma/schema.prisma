@@ -67,6 +67,14 @@ enum AlertStatus {
   DISMISSED
 }
 
+enum PrayerStatus {
+  OPEN
+  ASSIGNED
+  IN_PROGRESS
+  ANSWERED
+  CLOSED
+}
+
 enum UserStatus {
   PROBATION_30
   ACTIVE
@@ -115,8 +123,10 @@ model Profile {
   tracks      Track[]
   assessments AssessmentItem[]
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+  formationScores     FormationScore[]
+  trajectorySnapshots TrajectorySnapshot[]
 
   @@index([email])
 }
@@ -178,8 +188,10 @@ model ShepherdInboxItem {
 }
 
 model FormationScore {
-  id         String   @id @default(cuid())
-  userId     String
+  id     String  @id @default(cuid())
+  userId String
+  user   Profile @relation(fields: [userId], references: [id], onDelete: Cascade)
+
   score      Int
   band       String
   identity   Int
@@ -187,27 +199,37 @@ model FormationScore {
   isolation  Int
   burnout    Int
   volatility Int
-  createdAt  DateTime @default(now())
+
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
 }
 
 model TrajectorySnapshot {
-  id         String        @id @default(cuid())
-  userId     String
+  id     String  @id @default(cuid())
+  userId String
+  user   Profile @relation(fields: [userId], references: [id], onDelete: Cascade)
+
   trajectory IdentityTrend
   slope      Int
   confidence Int
-  createdAt  DateTime      @default(now())
+
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
 }
 
 model PrayerRequest {
-  id                String             @id @default(cuid())
-  userId            String?
-  category          String
-  urgency           AlertLevel
-  description       String
-  assignedTeam      String
-  status            String
+  id           String       @id @default(cuid())
+  userId       String?
+  category     String
+  urgency      AlertLevel
+  description  String
+  assignedTeam String
+  status       PrayerStatus @default(OPEN)
+
   createdAt         DateTime           @default(now())
+  prayerOutcomes    PrayerOutcome[]
   prayerAssignments PrayerAssignment[]
 }
 
@@ -267,16 +289,20 @@ model RevivalWave {
 }
 
 model CitySpiritualMap {
-  id              String   @id @default(cuid())
-  city            String
-  state           String
-  nation          String
+  id     String @id @default(cuid())
+  city   String
+  state  String
+  nation String
+
   prayerIndex     Int
   formationIndex  Int
   healingIndex    Int
   unityIndex      Int
   leadershipIndex Int
-  updatedAt       DateTime @updatedAt
+
+  updatedAt DateTime @updatedAt
+
+  @@unique([city, state, nation])
 }
 
 model HealingTestimony {
@@ -294,12 +320,17 @@ model HealingTestimony {
 }
 
 model PrayerOutcome {
-  id        String   @id @default(cuid())
-  prayerId  String
+  id       String        @id @default(cuid())
+  prayerId String
+  prayer   PrayerRequest @relation(fields: [prayerId], references: [id], onDelete: Cascade)
+
   result    String
   testimony String?
   verified  Boolean
+
   createdAt DateTime @default(now())
+
+  @@index([prayerId])
 }
 
 model PrayerAssignment {
@@ -357,6 +388,8 @@ model AttendanceRecord {
   churchId    String
   serviceDate DateTime
   context     String
+
+  @@index([userId, serviceDate])
 }
 
 model GroupParticipation {
@@ -364,6 +397,8 @@ model GroupParticipation {
   userId     String
   groupId    String
   attendedAt DateTime
+
+  @@index([userId, groupId])
 }
 
 model GenerosityRecord {

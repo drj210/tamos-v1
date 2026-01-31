@@ -1,25 +1,41 @@
-export const runtime = "nodejs";
-
 import { NextResponse } from "next/server";
+import { cookies } from "next/headers";
 import { prisma } from "@/lib/prisma";
 
-// Demo identity resolver.
-// In production you'll replace this with Clerk/NextAuth session logic.
+export const dynamic = "force-dynamic";
+
 export async function GET() {
-  const demoUserId = process.env.DEMO_USER_ID ?? "demo-shepherd-id";
+  try {
+    const c = await cookies();
+    const userId = c.get("tamos_user_id")?.value ?? null;
 
-  const user = await prisma.profile.findUnique({
-    where: { id: demoUserId },
-    select: {
-      id: true,
-      displayName: true,
-      email: true,
-      roleType: true,
-      primaryContext: true,
-      primaryPathway: true,
-      status: true
+    if (!userId) {
+      return NextResponse.json(
+        { user: null },
+        { headers: { "Cache-Control": "no-store" } }
+      );
     }
-  });
 
-  return NextResponse.json({ user });
+    const profile =
+      (await prisma.profile.findUnique({ where: { id: userId } })) ??
+      (await prisma.profile.findUnique({ where: { clerkUserId: userId } }));
+
+    return NextResponse.json(
+      {
+        user: profile
+          ? {
+              id: profile.id,
+              displayName: profile.displayName ?? "User",
+              roleType: profile.roleType,
+            }
+          : null,
+      },
+      { headers: { "Cache-Control": "no-store" } }
+    );
+  } catch {
+    return NextResponse.json(
+      { user: null },
+      { status: 200, headers: { "Cache-Control": "no-store" } }
+    );
+  }
 }

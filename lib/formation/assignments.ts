@@ -1,12 +1,16 @@
 // /lib/formation/assignments.ts
 
 import type { Assignment, CheckIn, Profile } from "@/lib/types/types";
-import { todayKey } from "./utils";
-import type { Assignment, CheckIn, Profile } from "@/lib/types/types";
-import { todayKey } from "./utils";
+import { todayKey } from "@/lib/domain/formation/utils";
 
-export function generateAssignment(profile: Profile, latestCheckIn: CheckIn | null): Assignment {
-  const condition = latestCheckIn?.condition || "stable";
+// ------------------------------------------------------------
+// Assignment generation engine
+// ------------------------------------------------------------
+export function generateAssignment(
+  profile: Profile,
+  latestCheckIn: CheckIn | null
+): Assignment {
+  const condition = latestCheckIn?.condition ?? "stable";
   const today = todayKey();
 
   let title = "";
@@ -22,24 +26,28 @@ export function generateAssignment(profile: Profile, latestCheckIn: CheckIn | nu
       scriptureRef = "Psalm 34:18";
       gate = "stability";
       break;
+
     case "distressed":
       title = "Stabilize Your Mind Today";
       description =
-        "Write 3 truth statements about your identity in Christ. Spend 10 minutes in prayer. Contact one safe person to share how you're doing.";
+        "Write three truth statements about your identity in Christ. Spend ten minutes in prayer. Contact one safe person to share how you're doing.";
       scriptureRef = "Romans 12:2";
       gate = "stability";
       break;
+
     case "drifting":
       title = "Re-Anchor Your Identity";
       description =
-        "Complete 1 identity anchor exercise from your walk plan. Complete 1 additional walk plan task. Reconnect with your core practices.";
+        "Complete one identity anchor exercise from your walk plan. Complete one additional walk plan task. Reconnect with your core practices.";
       scriptureRef = "John 15:5";
       gate = "walkplan";
       break;
+
     case "stable":
+    default:
       title = "Build Momentum";
       description =
-        "Complete 2 daily habits. Send one encouragement message to someone in your life. Continue strengthening your spiritual disciplines.";
+        "Complete two daily habits. Send one encouragement message. Continue strengthening your spiritual disciplines.";
       scriptureRef = "Galatians 6:9";
       gate = "habit";
       break;
@@ -58,8 +66,26 @@ export function generateAssignment(profile: Profile, latestCheckIn: CheckIn | nu
   };
 }
 
-export function ensureTodaysAssignment(profile: Profile, latestCheckIn: CheckIn | null, assignments: Assignment[]): Assignment[] {
+// ------------------------------------------------------------
+// Ensure today's assignment exists
+// ------------------------------------------------------------
+export function ensureTodaysAssignment(
+  profile: Profile,
+  latestCheckIn: CheckIn | null,
+  assignments: Assignment[]
+): Assignment[] {
   const existing = getTodaysAssignment(assignments);
   if (existing) return assignments;
+
   return [...assignments, generateAssignment(profile, latestCheckIn)];
+}
+
+// ------------------------------------------------------------
+// Get today's assignment
+// ------------------------------------------------------------
+export function getTodaysAssignment(
+  assignments: Assignment[]
+): Assignment | undefined {
+  const today = todayKey();
+  return assignments.find((a) => a.dateKey === today);
 }

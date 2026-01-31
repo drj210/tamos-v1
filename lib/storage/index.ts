@@ -8,7 +8,7 @@ import type {
   Milestone,
   Assignment,
   ShepherdInboxItem,
-} from "@/app/lib/types";
+} from "@/lib/types/types";
 
 export const STORAGE_KEYS = {
   profile: "tamos:profile",

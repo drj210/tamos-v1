@@ -3,68 +3,53 @@
 
 import React, { useMemo } from "react";
 
+import type { CommunitySignals, CheckIn } from "@/lib/types/types";
 import CommunityIntelPanel from "@/components/leader/CommunityIntelPanel";
 import AdaptiveTeachingPanel from "@/components/leader/AdaptiveTeachingPanel";
 
-import { computeCommunitySignals } from "@/lib/community/signals";
+import { calculateCommunitySignals } from "@/lib/community/signals";
 import { buildCollectiveIntel } from "@/lib/community/collective";
 import { recommendTeaching } from "@/lib/community/teaching";
-
-// ✅ Hooks (DB/API)
-import { useKosInbox, useKosCheckIns } from "@/lib/kos/hooks";
-
-// ============================================================================
-// TYPES (keep lightweight; your app can replace these with shared types later)
-// ============================================================================
-export type ShepherdInboxItem = {
-  id: string;
-  leaderId?: string;
-  updatedAt?: string;
-  alert?: {
-    level?: "green" | "yellow" | "amber" | "red";
-    subjectName?: string;
-  };
-  level?: "green" | "yellow" | "amber" | "red"; // fallback
-};
-
-export type CheckIn = {
-  id?: string;
-  userId?: string;
-  createdAt?: string;
-  identityStability?: number | null;
-  isolation?: string | null;
-};
 
 // ============================================================================
 // COMPONENT
 // ============================================================================
 export default function ShepherdDashboard(props?: {
-  shepherdInbox?: ShepherdInboxItem[];
+  shepherdInbox?: any[];
   checkIns?: CheckIn[];
   leaderId?: string;
-  userId?: string;
 }) {
-  const leaderId = props?.leaderId ?? "demo"; // later: profile.id
-  const userId = props?.userId ?? "demo"; // later: profile.id
+  const leaderId = props?.leaderId ?? "demo";
 
-  // DB/API sources
-  const { rows: dbInbox } = useKosInbox(leaderId);
-  const { rows: dbCheckIns } = useKosCheckIns(userId);
+  const shepherdInbox = props?.shepherdInbox ?? [];
+  const checkIns = props?.checkIns ?? [];
 
-  // Props fallback (keeps dashboard working if page.tsx passes data)
-  const shepherdInbox = props?.shepherdInbox ?? dbInbox ?? [];
-  const checkIns = props?.checkIns ?? dbCheckIns ?? [];
+  // ------------------------------------------------------------
+  // Group check-ins (cohort level – no per-user partition needed)
+  // ------------------------------------------------------------
+  const groupedCheckIns = useMemo(() => {
+    return { cohort: checkIns ?? [] } as Record<string, CheckIn[]>;
+  }, [checkIns]);
 
-  const community = useMemo(
-    () => calculateCommunitySignals(shepherdInbox),
-    [shepherdInbox]
+  // ------------------------------------------------------------
+  // Community formation intelligence
+  // ------------------------------------------------------------
+  const community: CommunitySignals = useMemo(
+    () => calculateCommunitySignals(groupedCheckIns),
+    [groupedCheckIns]
   );
 
+  // ------------------------------------------------------------
+  // Collective intelligence (7-day window)
+  // ------------------------------------------------------------
   const collective7 = useMemo(
     () => buildCollectiveIntel({ checkIns, windowDays: 7 }),
     [checkIns]
   );
 
+  // ------------------------------------------------------------
+  // Teaching recommendations
+  // ------------------------------------------------------------
   const teaching = useMemo(
     () =>
       recommendTeaching({
@@ -72,7 +57,11 @@ export default function ShepherdDashboard(props?: {
         stabilityTrend: collective7.trends.stability,
         connectionTrend: collective7.trends.connection,
       }),
-    [community.level, collective7.trends.connection, collective7.trends.stability]
+    [
+      community.level,
+      collective7.trends.connection,
+      collective7.trends.stability,
+    ]
   );
 
   return (

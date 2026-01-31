@@ -1,4 +1,4 @@
-import type { CheckIn, FormationIntelligence } from "@/app/page"
+import type { CheckIn, FormationIntelligence } from "@/lib/types/types";
 
 export type FormationMemory = {
   id: string

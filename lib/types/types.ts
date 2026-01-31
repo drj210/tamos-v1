@@ -1,4 +1,9 @@
 // /app/lib/types.ts
+// Canonical domain type registry
+
+// ============================================================
+// CORE PROFILE
+// ============================================================
 
 export type Profile = {
   id: string;
@@ -10,18 +15,18 @@ export type Profile = {
   createdAt: string;
 };
 
+// ============================================================
+// CHECK-IN DOMAIN
+// ============================================================
+
 export type Distress = "none" | "mild" | "moderate" | "severe";
 export type Isolation = "no" | "maybe" | "yes";
 
-export type FormationCondition = "crisis" | "distressed" | "drifting" | "stable";
-
-export type FormationStage =
-  | "crisis-stabilization"
-  | "acute-stabilization"
-  | "re-alignment"
-  | "strengthening";
-
-export type BurnoutRisk = "low" | "medium" | "high";
+export type FormationCondition =
+  | "crisis"
+  | "distressed"
+  | "drifting"
+  | "stable";
 
 export type TroikaScores = {
   attitude: number;
@@ -46,6 +51,30 @@ export type NextBestStep = {
   reason: string;
 };
 
+export type CheckIn = {
+  id: string;
+  createdAt: string;
+  identityStability: number;
+  distress: Distress;
+  isolation: Isolation;
+  condition: FormationCondition;
+  note?: string;
+  troikaScores: TroikaScores;
+  nextBestStep: NextBestStep;
+};
+
+// ============================================================
+// FORMATION INTELLIGENCE
+// ============================================================
+
+export type FormationStage =
+  | "crisis-stabilization"
+  | "acute-stabilization"
+  | "re-alignment"
+  | "strengthening";
+
+export type BurnoutRisk = "low" | "medium" | "high";
+
 export type IdentityTrajectoryTrend =
   | "improving"
   | "stable"
@@ -60,7 +89,10 @@ export type IdentityTrajectory = {
   trend: IdentityTrajectoryTrend;
 };
 
-export type EmotionalVolatilityPattern = "stable" | "fluctuating" | "erratic";
+export type EmotionalVolatilityPattern =
+  | "stable"
+  | "fluctuating"
+  | "erratic";
 
 export type EmotionalVolatility = {
   variance: number;
@@ -94,17 +126,26 @@ export type FormationIntelligence = {
   progressionGate: ProgressionGate;
 };
 
-export type CheckIn = {
-  id: string;
-  createdAt: string;
-  identityStability: number;
-  distress: Distress;
-  isolation: Isolation;
-  note?: string;
-  condition: FormationCondition;
-  troikaScores: TroikaScores;
-  nextBestStep: NextBestStep;
+// ============================================================
+// COMMUNITY SIGNALS
+// ============================================================
+
+export type AlertLevel = "green" | "yellow" | "amber" | "red";
+
+export type CommunitySignals = {
+  memberCount: number;
+  avgStability7: number;
+  crisisRate7: number;
+  distressedRate7: number;
+  isolationRate7: number;
+  level: AlertLevel;
 };
+
+export type CommunityLevel = AlertLevel;
+
+// ============================================================
+// HABITS + WALK PLAN
+// ============================================================
 
 export type HabitCompletion = {
   date: string;
@@ -119,7 +160,11 @@ export type Habit = {
   streak: number;
 };
 
-export type WalkPlanCategory = "identity" | "repair" | "boundary" | "support";
+export type WalkPlanCategory =
+  | "identity"
+  | "repair"
+  | "boundary"
+  | "support";
 
 export type WalkPlanTask = {
   id: string;
@@ -138,7 +183,15 @@ export type Milestone = {
   achievedDate?: string;
 };
 
-export type AssignmentGate = "stability" | "habit" | "walkplan" | "milestone";
+// ============================================================
+// ASSIGNMENTS
+// ============================================================
+
+export type AssignmentGate =
+  | "stability"
+  | "habit"
+  | "walkplan"
+  | "milestone";
 
 export type Assignment = {
   id: string;
@@ -161,7 +214,9 @@ export type GateStatus = {
   stabilityGate: boolean;
 };
 
-export type AlertLevel = "green" | "yellow" | "amber" | "red";
+// ============================================================
+// SHEPHERD DOMAIN
+// ============================================================
 
 export type ScriptureAnchor = {
   ref: string;
@@ -195,17 +250,18 @@ export type ShepherdInboxItem = {
   id: string;
   createdAt: string;
   updatedAt: string;
-
   alert: ShepherdAlert;
-
   status: AlertStatus;
   assignedTo?: string;
   notes?: string;
-
   followUpAt?: string;
   lastTouchedBy?: string;
   resolvedAt?: string;
 };
+
+// ============================================================
+// MISC
+// ============================================================
 
 export type GateMetrics = {
   stableDays7: number;

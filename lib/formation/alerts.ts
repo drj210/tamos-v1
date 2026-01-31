@@ -1,13 +1,20 @@
-import type { AlertLevel } from "@prisma/client";
+import type {
+  AlertLevel,
+  IdentityTrend,
+  FormationCondition,
+  DistressLevel,
+  IsolationLevel,
+  BurnoutRisk,
+} from "@prisma/client";
 
-type EvaluateAlertLevelInput = {
+export type EvaluateAlertLevelInput = {
   score: number;
-  band: string;
-  burnout: string;     // BurnoutRisk enum as string
-  distress: string;    // DistressLevel enum as string
-  isolation?: string;  // IsolationLevel enum as string
+  band: FormationCondition | string;
+  burnout: BurnoutRisk;
+  distress: DistressLevel;
+  isolation?: IsolationLevel;
   volatility?: number;
-  trajectory?: string; // IdentityTrend enum as string
+  trajectory?: IdentityTrend;
 };
 
 export function evaluateAlertLevel({
@@ -15,31 +22,41 @@ export function evaluateAlertLevel({
   band,
   burnout,
   distress,
-  isolation = "NO",
-  trajectory = "STABLE"
+  isolation,
+  trajectory,
 }: EvaluateAlertLevelInput): AlertLevel {
-  if (score < 40 || distress === "SEVERE") return "RED";
+  // 🔴 RED — immediate concern
+  if (score < 40 || distress === "SEVERE") {
+    return "RED";
+  }
 
+  // 🟠 AMBER — elevated concern
   if (
     burnout === "HIGH" ||
     isolation === "YES" ||
     band === "DISTRESSED"
-  ) return "AMBER";
+  ) {
+    return "AMBER";
+  }
 
+  // 🟡 YELLOW — watch closely
   if (
     trajectory === "DECLINING" ||
-    band === "VULNERABLE"
-  ) return "YELLOW";
+    band === "DRIFTING"
+  ) {
+    return "YELLOW";
+  }
 
+  // 🟢 GREEN — stable
   return "GREEN";
 }
 
-export function getFollowUpTime(level: AlertLevel) {
+export function getFollowUpTime(level: AlertLevel): Date | null {
   const now = new Date();
 
   switch (level) {
     case "RED":
-      return new Date(now.getTime() + 4 * 60 * 60 * 1000);   // 4 hours
+      return new Date(now.getTime() + 4 * 60 * 60 * 1000); // 4 hours
     case "AMBER":
       return new Date(now.getTime() + 24 * 60 * 60 * 1000); // 24 hours
     case "YELLOW":

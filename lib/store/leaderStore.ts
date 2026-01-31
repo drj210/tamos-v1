@@ -1,6 +1,6 @@
 // /app/lib/store/leaderStore.ts
 
-import type { ShepherdAlert } from "@/app/types";
+import type { ShepherdAlert } from "@/lib/types/types";
 
 const KEY = "tamos:leaderAlerts";
 

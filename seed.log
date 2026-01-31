@@ -1,0 +1,39 @@
+warn The configuration property `package.json#prisma` is deprecated and will be removed in Prisma 7. Please migrate to a Prisma config file (e.g., `prisma.config.ts`).
+For more information, see: https://pris.ly/prisma-config
+
+Environment variables loaded from .env
+Running seed command `tsx prisma/seed.ts` ...
+❌ Seed failed: PrismaClientValidationError: 
+Invalid `prisma.profile.upsert()` invocation in
+/Users/dr.j/Desktop/tamos-demo/prisma/seed.ts:18:24
+
+  15 const leaderId = "demo-leader-id";
+  16 
+  17 // 1) Profile (required: clerkUserId, email)
+→ 18 await prisma.profile.upsert({
+       where: {
+         id: "demo-leader-id"
+       },
+       update: {},
+       create: {
+         id: "demo-leader-id",
+         clerkUserId: "demo-clerk-user-id",
+         email: "demo.leader@tamos.local",
+         name: "Demo Leader",
+         role: "LEADER",
+     +   status: UserStatus
+       }
+     })
+
+Argument `status` is missing.
+    at throwValidationException (/Users/dr.j/Desktop/tamos-demo/node_modules/@prisma/client/src/runtime/core/errorRendering/throwValidationException.ts:45:9)
+    at ei.handleRequestError (/Users/dr.j/Desktop/tamos-demo/node_modules/@prisma/client/src/runtime/RequestHandler.ts:202:7)
+    at ei.handleAndLogRequestError (/Users/dr.j/Desktop/tamos-demo/node_modules/@prisma/client/src/runtime/RequestHandler.ts:174:12)
+    at ei.request (/Users/dr.j/Desktop/tamos-demo/node_modules/@prisma/client/src/runtime/RequestHandler.ts:143:12)
+    at async a (/Users/dr.j/Desktop/tamos-demo/node_modules/@prisma/client/src/runtime/getPrismaClient.ts:833:24)
+    at async main (/Users/dr.j/Desktop/tamos-demo/prisma/seed.ts:18:3) {
+  clientVersion: '6.19.2'
+}
+
+An error occurred while running the seed command:
+Error: Command failed with exit code 1: tsx prisma/seed.ts

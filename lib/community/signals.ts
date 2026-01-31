@@ -2,12 +2,21 @@
 
 import type { CheckIn, CommunitySignals } from "@/lib/types/types";
 
-export function computeCommunitySignals(checkInsByUser: Record<string, CheckIn[]>): CommunitySignals {
+export function computeCommunitySignals(
+  checkInsByUser: Record<string, CheckIn[]>
+): CommunitySignals {
   const users = Object.keys(checkInsByUser);
   const memberCount = users.length;
 
   if (!memberCount) {
-    return { memberCount: 0, avgStability7: 0, crisisRate7: 0, distressedRate7: 0, isolationRate7: 0 };
+    return {
+      memberCount: 0,
+      avgStability7: 0,
+      crisisRate7: 0,
+      distressedRate7: 0,
+      isolationRate7: 0,
+      level: "green",
+    };
   }
 
   let stabilitySum = 0;
@@ -22,21 +31,43 @@ export function computeCommunitySignals(checkInsByUser: Record<string, CheckIn[]
     totalCheckins += last7.length;
 
     for (const c of last7) {
-      stabilitySum += c.identityStability;
-      stabilityN += 1;
+      if (typeof c.identityStability === "number") {
+        stabilitySum += c.identityStability;
+        stabilityN += 1;
+      }
+
       if (c.condition === "crisis") crisis += 1;
       if (c.condition === "distressed") distressed += 1;
       if (c.isolation === "yes") isolationYes += 1;
     }
   }
 
-  const pct = (x: number) => (totalCheckins ? Math.round((x / totalCheckins) * 100) : 0);
+  const pct = (x: number) =>
+    totalCheckins ? Math.round((x / totalCheckins) * 100) : 0;
+
+  const crisisRate7 = pct(crisis);
+  const distressedRate7 = pct(distressed);
+  const isolationRate7 = pct(isolationYes);
+
+  // Pastoral risk grading
+  const level: CommunitySignals["level"] =
+    crisisRate7 >= 15
+      ? "red"
+      : crisisRate7 >= 5 || distressedRate7 >= 15
+      ? "amber"
+      : "green";
 
   return {
     memberCount,
-    avgStability7: stabilityN ? Math.round((stabilitySum / stabilityN) * 10) / 10 : 0,
-    crisisRate7: pct(crisis),
-    distressedRate7: pct(distressed),
-    isolationRate7: pct(isolationYes),
+    avgStability7: stabilityN
+      ? Math.round((stabilitySum / stabilityN) * 10) / 10
+      : 0,
+    crisisRate7,
+    distressedRate7,
+    isolationRate7,
+    level,
   };
 }
+
+// Back-compat alias
+export const calculateCommunitySignals = computeCommunitySignals;

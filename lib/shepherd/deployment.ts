@@ -1,4 +1,4 @@
-import type { ShepherdInboxItem } from "@/app/page"
+import type { ShepherdInboxItem } from "@/lib/types/types";
 
 export type ShepherdProfile = {
   id: string
