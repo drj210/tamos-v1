@@ -11,7 +11,7 @@
     "test:ui": "vitest --ui",
     "prisma:seed": "tsx prisma/seed.ts",
     "postinstall": "prisma generate",
-    "vercel-build": "prisma migrate deploy && prisma generate && next build"
+    "vercel-build": "prisma generate && prisma migrate deploy && next build"
   },
   "dependencies": {
     "@clerk/nextjs": "^6.36.10",
@@ -30,11 +30,11 @@
     "eslint": "^9.39.2",
     "eslint-config-next": "16.1.4",
     "prettier": "^3.8.1",
+    "prisma": "^6.19.2",
     "tailwindcss": "^4",
     "tsx": "^4.21.0",
     "typescript": "^5",
-    "vitest": "^4.0.18",
-    "prisma": "^6.19.2"
+    "vitest": "^4.0.18"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
