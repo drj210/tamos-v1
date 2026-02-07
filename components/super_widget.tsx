@@ -1,38 +1,31 @@
 import { useState, useEffect } from 'react';
 import supabase from '../../utils/supabase';
+import SuperWidget from '../components/super_widget';
 
-const SuperWidget = ({ title }) => {
-  const [data, setData] = useState(null);
+const Dashboard = () => {
+  const [user, setUser] = useState(null);
 
   useEffect(() => {
-    // Fetch family data or other relevant data from Supabase
-    const fetchData = async () => {
-      const { data, error } = await supabase
-        .from('profiles')  // Assuming you're fetching family profiles
-        .select('*');
-        
-      if (error) {
-        console.error('Error fetching data:', error);
-      } else {
-        setData(data);
-      }
-    };
-
-    fetchData();
+    const currentUser = supabase.auth.user();
+    setUser(currentUser);
   }, []);
 
+  if (!user) {
+    return <div>Please log in to access the dashboard.</div>;
+  }
+
   return (
-    <div className="widget-container">
-      <h3>{title}</h3>
-      <div className="widget-content">
-        {data ? (
-          <pre>{JSON.stringify(data, null, 2)}</pre> // Display data nicely formatted
-        ) : (
-          <p>Loading data...</p>
-        )}
+    <div className="container mx-auto p-8">
+      <h1>Welcome to the Leader Dashboard, {user.email}</h1>
+
+      {/* Add SuperWidget for family or leader data */}
+      <SuperWidget title="Leader's Dashboard" />
+
+      <div>
+        <button onClick={() => supabase.auth.signOut()}>Log Out</button>
       </div>
     </div>
   );
 };
 
-export default SuperWidget;
+export default Dashboard;

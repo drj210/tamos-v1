@@ -7,447 +7,184 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-/**
- * =======================
- * ENUMS
- * =======================
- */
+//////////////////////////////////////////////////////
+// ENUMS — GOVERNING STATES
+//////////////////////////////////////////////////////
 
-enum FormationCondition {
-  CRISIS
-  DISTRESSED
+enum CovenantState {
+  SEEKING
+  AWAKENING
+  ABIDING
+  MULTIPLYING
+}
+
+enum CalibrationState {
+  ATTACHED
   DRIFTING
-  STABLE
+  DISTANT
+  REORIENTING
+}
+
+enum LifeStage {
+  CHILD
+  ADOLESCENT
+  ADULT
+  ELDER
 }
 
 enum DistressLevel {
   NONE
-  MILD
-  MODERATE
-  SEVERE
-}
-
-enum IsolationLevel {
-  NO
-  MAYBE
-  YES
-}
-
-enum BurnoutRisk {
   LOW
-  MEDIUM
+  MODERATE
   HIGH
 }
 
-enum VolatilityPattern {
-  STABLE
-  FLUCTUATING
-  ERRATIC
-}
+//////////////////////////////////////////////////////
+// CORE IDENTITY — NEVER RENAME
+//////////////////////////////////////////////////////
 
-enum IdentityTrend {
-  IMPROVING
-  STABLE
-  DECLINING
-  INSUFFICIENT_DATA
-}
+model ImageBearer {
+  id            String   @id @default(cuid())
+  clerkUserId   String   @unique
+  email         String   @unique
+  displayName   String?
 
-enum AlertLevel {
-  GREEN
-  YELLOW
-  AMBER
-  RED
-}
+  covenantState CovenantState @default(SEEKING)
+  calibration   CalibrationState @default(ATTACHED)
+  lifeStage     LifeStage?
 
-enum AlertStatus {
-  NEW
-  ACKNOWLEDGED
-  IN_PROGRESS
-  RESOLVED
-  DISMISSED
-}
+  //////////////////////////////////////////////////////
+  // Covenant House Membership (ONE tribe per person)
+  //////////////////////////////////////////////////////
 
-enum PrayerStatus {
-  OPEN
-  ASSIGNED
-  IN_PROGRESS
-  ANSWERED
-  CLOSED
-}
+  tribeId       String?
+  tribe         Tribe? @relation("TribeMembership", fields: [tribeId], references: [id])
 
-enum UserStatus {
-  PROBATION_30
-  ACTIVE
-  SUSPENDED
-}
+  //////////////////////////////////////////////////////
+  // Stewardship
+  //////////////////////////////////////////////////////
 
-enum PrimaryContext {
-  PERSONAL
-  MINISTRY
-  MARKETPLACE
-}
+  stewardedTribes Tribe[] @relation("TribeSteward")
 
-enum PrimaryPathway {
-  DISCIPLESHIP
-  LEADERSHIP
-  MARKETPLACE
-}
+  //////////////////////////////////////////////////////
+  // Covenant Graph (Marriage, lineage, mentoring)
+  //////////////////////////////////////////////////////
 
-enum RoleType {
-  INDIVIDUAL
-  COACH
-  LEADER
-  PASTOR
-  STAFF
-  MARKETPLACE
-}
+  relationshipsInitiated CovenantRelationship[] @relation("RelationshipSource")
+  relationshipsReceived  CovenantRelationship[] @relation("RelationshipTarget")
 
-/**
- * =======================
- * MODELS
- * =======================
- */
+  //////////////////////////////////////////////////////
+  // Formation Engine Signals
+  //////////////////////////////////////////////////////
 
-model Profile {
-  id             String         @id @default(cuid())
-  clerkUserId    String         @unique
-  email          String         @unique
-  displayName    String?
-  status         UserStatus
-  primaryContext PrimaryContext
-  primaryPathway PrimaryPathway
-  roleType       RoleType
+  recalibrations  RecalibrationEvent[]
+  fruitSnapshots  FruitSnapshot[]
+  checkIns        CheckIn[]
 
-  checkIns    CheckIn[]
-  assignments Assignment[]
-  tracks      Track[]
-  assessments AssessmentItem[]
-
-  createdAt           DateTime             @default(now())
-  updatedAt           DateTime             @updatedAt
-  formationScores     FormationScore[]
-  trajectorySnapshots TrajectorySnapshot[]
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
   @@index([email])
 }
 
+//////////////////////////////////////////////////////
+// COVENANT HOUSE
+//////////////////////////////////////////////////////
+
+model Tribe {
+  id        String @id @default(cuid())
+  name      String
+
+  //////////////////////////////////////////////////////
+  // Steward (one leader)
+  //////////////////////////////////////////////////////
+
+  stewardId String
+  steward   ImageBearer @relation("TribeSteward", fields: [stewardId], references: [id])
+
+  //////////////////////////////////////////////////////
+  // Members (many)
+  //////////////////////////////////////////////////////
+
+  members   ImageBearer[] @relation("TribeMembership")
+
+  createdAt DateTime @default(now())
+}
+
+//////////////////////////////////////////////////////
+// DAILY REORIENTATION ENGINE
+//////////////////////////////////////////////////////
+
+model RecalibrationEvent {
+  id           String   @id @default(cuid())
+
+  bearerId     String
+  bearer       ImageBearer @relation(fields: [bearerId], references: [id], onDelete: Cascade)
+
+  truthAnchor  String        // Scripture reference
+  decisionAxis String?       // What is being discerned
+  isTrue       Boolean?      // Result of "Is it true?"
+
+  createdAt    DateTime @default(now())
+
+  @@index([bearerId, createdAt])
+}
+
+//////////////////////////////////////////////////////
+// FRUIT REVEALS ROOT
+//////////////////////////////////////////////////////
+
+model FruitSnapshot {
+  id         String @id @default(cuid())
+
+  bearerId   String
+  bearer     ImageBearer @relation(fields: [bearerId], references: [id], onDelete: Cascade)
+
+  love       Int @default(0)
+  peace      Int @default(0)
+  obedience  Int @default(0)
+  humility   Int @default(0)
+
+  recordedAt DateTime @default(now())
+
+  @@index([bearerId, recordedAt])
+}
+
+//////////////////////////////////////////////////////
+// HEART SIGNAL LAYER (SHEPHERD READY)
+//////////////////////////////////////////////////////
+
 model CheckIn {
-  id     String  @id @default(cuid())
-  userId String
-  user   Profile @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  identityStability Int
-  distress          DistressLevel
-  isolation         IsolationLevel
-  condition         FormationCondition
-  burnoutRisk       BurnoutRisk
-  volatility        VolatilityPattern?
-  trajectory        IdentityTrend?
-  note              String?
-
-  createdAt DateTime @default(now())
-
-  @@index([userId, createdAt])
-}
-
-model Assignment {
-  id     String  @id @default(cuid())
-  userId String
-  user   Profile @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  dateKey   String
-  title     String
-  prompt    String
-  stage     String
-  completed Boolean @default(false)
-
-  createdAt DateTime @default(now())
-
-  @@index([userId, dateKey])
-}
-
-model ShepherdInboxItem {
   id          String @id @default(cuid())
-  leaderId    String
-  subjectId   String
-  subjectName String
 
-  level  AlertLevel
-  status AlertStatus @default(NEW)
+  bearerId    String
+  bearer      ImageBearer @relation(fields: [bearerId], references: [id], onDelete: Cascade)
 
-  reasons   Json
-  scripture Json
-  actions   Json
+  distress    DistressLevel @default(NONE)
+  notes       String?
 
-  followUpAt DateTime?
-  createdAt  DateTime  @default(now())
-  updatedAt  DateTime  @updatedAt
+  createdAt   DateTime @default(now())
 
-  @@index([leaderId, status])
-  @@index([leaderId, followUpAt])
+  @@index([bearerId, createdAt])
 }
 
-model FormationScore {
-  id     String  @id @default(cuid())
-  userId String
-  user   Profile @relation(fields: [userId], references: [id], onDelete: Cascade)
+//////////////////////////////////////////////////////
+// RELATIONAL COVENANT (FAMILY / MARRIAGE / LINEAGE)
+//////////////////////////////////////////////////////
 
-  score      Int
-  band       String
-  identity   Int
-  distress   Int
-  isolation  Int
-  burnout    Int
-  volatility Int
+model CovenantRelationship {
+  id            String @id @default(cuid())
 
-  createdAt DateTime @default(now())
+  sourceId      String
+  source        ImageBearer @relation("RelationshipSource", fields: [sourceId], references: [id], onDelete: Cascade)
 
-  @@index([userId, createdAt])
-}
+  targetId      String
+  target        ImageBearer @relation("RelationshipTarget", fields: [targetId], references: [id], onDelete: Cascade)
 
-model TrajectorySnapshot {
-  id     String  @id @default(cuid())
-  userId String
-  user   Profile @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type          String   // spouse, parent, child, mentor
 
-  trajectory IdentityTrend
-  slope      Int
-  confidence Int
+  createdAt     DateTime @default(now())
 
-  createdAt DateTime @default(now())
-
-  @@index([userId, createdAt])
-}
-
-model PrayerRequest {
-  id           String       @id @default(cuid())
-  userId       String?
-  category     String
-  urgency      AlertLevel
-  description  String
-  assignedTeam String
-  status       PrayerStatus @default(OPEN)
-
-  createdAt         DateTime           @default(now())
-  prayerOutcomes    PrayerOutcome[]
-  prayerAssignments PrayerAssignment[]
-}
-
-model PropheticInsight {
-  id         String  @id @default(cuid())
-  subjectId  String?
-  leaderId   String
-  category   String
-  insight    String
-  scripture  Json?
-  visibility String  @default("PRIVATE")
-
-  createdAt DateTime @default(now())
-
-  @@index([subjectId, createdAt])
-}
-
-model PropheticPattern {
-  id        String   @id @default(cuid())
-  region    String?
-  category  String
-  signals   Json
-  intensity Int
-  insight   String?
-  createdAt DateTime @default(now())
-}
-
-model LeadershipLineage {
-  id         String  @id @default(cuid())
-  leaderId   String
-  parentId   String?
-  generation Int
-
-  createdAt DateTime @default(now())
-
-  @@index([leaderId])
-  @@index([parentId])
-}
-
-model KingdomMetric {
-  id     String @id @default(cuid())
-  period String
-  metric String
-  value  Int
-
-  createdAt DateTime @default(now())
-
-  @@index([period, metric])
-}
-
-model RevivalWave {
-  id        String   @id @default(cuid())
-  region    String
-  intensity Int
-  markers   Json
-  startedAt DateTime @default(now())
-}
-
-model CitySpiritualMap {
-  id     String @id @default(cuid())
-  city   String
-  state  String
-  nation String
-
-  prayerIndex     Int
-  formationIndex  Int
-  healingIndex    Int
-  unityIndex      Int
-  leadershipIndex Int
-
-  updatedAt DateTime @updatedAt
-
-  @@unique([city, state, nation])
-}
-
-model HealingTestimony {
-  id        String  @id @default(cuid())
-  userId    String?
-  category  String
-  summary   String
-  fullStory String
-  media     Json?
-  verified  Boolean @default(false)
-
-  createdAt DateTime @default(now())
-
-  @@index([category, createdAt])
-}
-
-model PrayerOutcome {
-  id       String        @id @default(cuid())
-  prayerId String
-  prayer   PrayerRequest @relation(fields: [prayerId], references: [id], onDelete: Cascade)
-
-  result    String
-  testimony String?
-  verified  Boolean
-
-  createdAt DateTime @default(now())
-
-  @@index([prayerId])
-}
-
-model PrayerAssignment {
-  id       String        @id @default(cuid())
-  prayerId String
-  prayer   PrayerRequest @relation(fields: [prayerId], references: [id], onDelete: Cascade)
-
-  intercessorId String
-  assignedAt    DateTime  @default(now())
-  completedAt   DateTime?
-
-  @@index([intercessorId])
-}
-
-model Track {
-  id       String  @id @default(cuid())
-  slug     String  @unique
-  name     String
-  isActive Boolean @default(true)
-
-  userId String?
-  user   Profile? @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  assessments AssessmentItem[]
-
-  meta Json?
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  @@index([userId, createdAt])
-}
-
-model ApostolicImpactMetric {
-  id        String   @id @default(cuid())
-  leaderId  String
-  region    String
-  metric    String
-  value     Int
-  createdAt DateTime @default(now())
-}
-
-model GlobalDiscipleshipHeatmap {
-  id         String   @id @default(cuid())
-  region     String
-  disciples  Int
-  leaders    Int
-  growthRate Float
-  updatedAt  DateTime @updatedAt
-}
-
-model AttendanceRecord {
-  id          String   @id @default(cuid())
-  userId      String
-  churchId    String
-  serviceDate DateTime
-  context     String
-
-  @@index([userId, serviceDate])
-}
-
-model GroupParticipation {
-  id         String   @id @default(cuid())
-  userId     String
-  groupId    String
-  attendedAt DateTime
-
-  @@index([userId, groupId])
-}
-
-model GenerosityRecord {
-  id        String   @id @default(cuid())
-  userId    String
-  frequency String
-  method    String
-  createdAt DateTime @default(now())
-}
-
-model BookReading {
-  id        String  @id @default(cuid())
-  userId    String
-  bookId    String
-  pagesRead Int
-  completed Boolean
-}
-
-model ExerciseLog {
-  id       String   @id @default(cuid())
-  userId   String
-  activity String
-  duration Int
-  date     DateTime
-}
-
-model WorkbookProgress {
-  id         String  @id @default(cuid())
-  userId     String
-  lessonId   String
-  completed  Boolean
-  reflection Json?
-}
-
-model AssessmentItem {
-  id     String  @id @default(cuid())
-  userId String
-  user   Profile @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  trackId String?
-  track   Track?  @relation(fields: [trackId], references: [id], onDelete: SetNull)
-
-  key   String
-  label String
-  value String?
-  meta  Json?
-
-  createdAt DateTime @default(now())
-
-  @@index([userId, createdAt])
-  @@index([trackId])
+  @@index([sourceId])
+  @@index([targetId])
 }
