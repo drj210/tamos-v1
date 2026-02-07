@@ -41,3 +41,30 @@ yarn-error.log*
 next-env.d.ts
 
 /app/generated/prisma
+<<<<<<< HEAD
+=======
+.env
+.env.*
+
+# env
+.env
+.env.*
+
+# env
+.env
+.env.*
+.env*.local
+
+# clerk configuration (can include secrets)
+/.clerk/
+node_modules
+.next
+.env
+.env.local
+.env.*
+dist
+build
+coverage
+.DS_Store
+*.log
+>>>>>>> 51a074499c5df9d465e446af875c0f48bca2321a

@@ -4,6 +4,7 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+<<<<<<< HEAD
 }
 
 model Person {
@@ -66,4 +67,189 @@ model RoleAssignment {
   role       Role   @relation(fields: [roleId], references: [id])
 
   @@unique([personId, roleId])
+=======
+  url      = env("DATABASE_URL")
+}
+
+//////////////////////////////////////////////////////
+// ENUMS — GOVERNING STATES
+//////////////////////////////////////////////////////
+
+enum CovenantState {
+  SEEKING
+  AWAKENING
+  ABIDING
+  MULTIPLYING
+}
+
+enum CalibrationState {
+  ATTACHED
+  DRIFTING
+  DISTANT
+  REORIENTING
+}
+
+enum LifeStage {
+  CHILD
+  ADOLESCENT
+  ADULT
+  ELDER
+}
+
+enum DistressLevel {
+  NONE
+  LOW
+  MODERATE
+  HIGH
+}
+
+//////////////////////////////////////////////////////
+// CORE IDENTITY — NEVER RENAME
+//////////////////////////////////////////////////////
+
+model ImageBearer {
+  id            String   @id @default(cuid())
+  clerkUserId   String   @unique
+  email         String   @unique
+  displayName   String?
+
+  covenantState CovenantState @default(SEEKING)
+  calibration   CalibrationState @default(ATTACHED)
+  lifeStage     LifeStage?
+
+  //////////////////////////////////////////////////////
+  // Covenant House Membership (ONE tribe per person)
+  //////////////////////////////////////////////////////
+
+  tribeId       String?
+  tribe         Tribe? @relation("TribeMembership", fields: [tribeId], references: [id])
+
+  //////////////////////////////////////////////////////
+  // Stewardship
+  //////////////////////////////////////////////////////
+
+  stewardedTribes Tribe[] @relation("TribeSteward")
+
+  //////////////////////////////////////////////////////
+  // Covenant Graph (Marriage, lineage, mentoring)
+  //////////////////////////////////////////////////////
+
+  relationshipsInitiated CovenantRelationship[] @relation("RelationshipSource")
+  relationshipsReceived  CovenantRelationship[] @relation("RelationshipTarget")
+
+  //////////////////////////////////////////////////////
+  // Formation Engine Signals
+  //////////////////////////////////////////////////////
+
+  recalibrations  RecalibrationEvent[]
+  fruitSnapshots  FruitSnapshot[]
+  checkIns        CheckIn[]
+
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([email])
+}
+
+//////////////////////////////////////////////////////
+// COVENANT HOUSE
+//////////////////////////////////////////////////////
+
+model Tribe {
+  id        String @id @default(cuid())
+  name      String
+
+  //////////////////////////////////////////////////////
+  // Steward (one leader)
+  //////////////////////////////////////////////////////
+
+  stewardId String
+  steward   ImageBearer @relation("TribeSteward", fields: [stewardId], references: [id])
+
+  //////////////////////////////////////////////////////
+  // Members (many)
+  //////////////////////////////////////////////////////
+
+  members   ImageBearer[] @relation("TribeMembership")
+
+  createdAt DateTime @default(now())
+}
+
+//////////////////////////////////////////////////////
+// DAILY REORIENTATION ENGINE
+//////////////////////////////////////////////////////
+
+model RecalibrationEvent {
+  id           String   @id @default(cuid())
+
+  bearerId     String
+  bearer       ImageBearer @relation(fields: [bearerId], references: [id], onDelete: Cascade)
+
+  truthAnchor  String        // Scripture reference
+  decisionAxis String?       // What is being discerned
+  isTrue       Boolean?      // Result of "Is it true?"
+
+  createdAt    DateTime @default(now())
+
+  @@index([bearerId, createdAt])
+}
+
+//////////////////////////////////////////////////////
+// FRUIT REVEALS ROOT
+//////////////////////////////////////////////////////
+
+model FruitSnapshot {
+  id         String @id @default(cuid())
+
+  bearerId   String
+  bearer     ImageBearer @relation(fields: [bearerId], references: [id], onDelete: Cascade)
+
+  love       Int @default(0)
+  peace      Int @default(0)
+  obedience  Int @default(0)
+  humility   Int @default(0)
+
+  recordedAt DateTime @default(now())
+
+  @@index([bearerId, recordedAt])
+}
+
+//////////////////////////////////////////////////////
+// HEART SIGNAL LAYER (SHEPHERD READY)
+//////////////////////////////////////////////////////
+
+model CheckIn {
+  id          String @id @default(cuid())
+
+  bearerId    String
+  bearer      ImageBearer @relation(fields: [bearerId], references: [id], onDelete: Cascade)
+
+  distress    DistressLevel @default(NONE)
+  notes       String?
+
+  createdAt   DateTime @default(now())
+
+  @@index([bearerId, createdAt])
+}
+
+//////////////////////////////////////////////////////
+// RELATIONAL COVENANT (FAMILY / MARRIAGE / LINEAGE)
+//////////////////////////////////////////////////////
+
+model CovenantRelationship {
+  id            String @id @default(cuid())
+
+  sourceId      String
+  source        ImageBearer @relation("RelationshipSource", fields: [sourceId], references: [id], onDelete: Cascade)
+
+  targetId      String
+  target        ImageBearer @relation("RelationshipTarget", fields: [targetId], references: [id], onDelete: Cascade)
+
+  type          String   // spouse, parent, child, mentor
+
+  createdAt     DateTime @default(now())
+
+  @@index([sourceId])
+  @@index([targetId])
+>>>>>>> 51a074499c5df9d465e446af875c0f48bca2321a
 }

@@ -1,0 +1,72 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model CheckIn {
+  id               String   @id @default(cuid())
+  userId           String
+  createdAt        DateTime @default(now())
+  identityStability Int
+  distress         String
+  isolation        String
+  note             String?
+
+  condition        String
+  burnoutRisk      String
+  volatility       String?
+  trajectory       String?
+
+  @@index([userId, createdAt])
+}
+
+model Habit {
+  id        String   @id @default(cuid())
+  userId    String
+  createdAt DateTime @default(now())
+  dateKey   String
+
+  key       String
+  label     String
+  completed Boolean @default(false)
+
+  @@index([userId, dateKey])
+}
+
+model Assignment {
+  id        String   @id @default(cuid())
+  userId    String
+  createdAt DateTime @default(now())
+  dateKey   String
+
+  title     String
+  prompt    String
+  stage     String
+  completed Boolean @default(false)
+
+  @@index([userId, dateKey])
+}
+
+model ShepherdInboxItem {
+  id          String   @id @default(cuid())
+  leaderId    String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  subjectId   String
+  subjectName String
+
+  level       String
+  status      String   @default("new")
+  reasons     Json
+  scripture   Json
+  actions     Json
+  followUpAt  DateTime?
+
+  @@index([leaderId, updatedAt])
+  @@index([leaderId, status])
+}

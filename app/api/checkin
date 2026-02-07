@@ -1,0 +1,33 @@
+post:
+  summary: Create a formation check-in
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          type: object
+          required:
+            - identityStability
+            - distress
+            - isolation
+            - condition
+            - burnoutRisk
+          properties:
+            identityStability:
+              type: integer
+              minimum: 0
+              maximum: 100
+            distress:
+              type: string
+              enum: [NONE, MILD, MODERATE, SEVERE]
+            isolation:
+              type: string
+              enum: [NO, MAYBE, YES]
+            condition:
+              type: string
+              enum: [CRISIS, DISTRESSED, DRIFTING, STABLE]
+            burnoutRisk:
+              type: string
+              enum: [LOW, MEDIUM, HIGH]
+            note:
+              type: string

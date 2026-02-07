@@ -1,0 +1,3 @@
+const waves = await prisma.revivalWave.findMany({
+  orderBy: { startedAt: "desc" }
+});
